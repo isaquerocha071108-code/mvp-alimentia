@@ -1,4 +1,5 @@
 # AlimentIA MVP
+- [x] Refinar estética e fluidez com animações expressivas; verificar telas no celular e computador com conta temporária
 - [x] Acrescentar animações contínuas elegantes com respeito à redução de movimento
 - [x] Melhorar geração de receitas IA, validação e reaproveitamento de resultados
 - [x] Revisar segurança e fluxos; corrigir cache entre contas, validade nas doações, relatórios incompletos e dependência vulnerável

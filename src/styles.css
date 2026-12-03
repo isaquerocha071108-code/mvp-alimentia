@@ -838,3 +838,176 @@ nav button:hover svg, nav button.active svg { transform: scale(1.12); }
  .settings-card { min-width:0; }
  .hero-actions .btn { min-height:44px; height:auto; padding:10px 14px; }
 }
+
+/* Expressive AlimentIA finish: crisp canvas, tomato accents and living details. */
+:root {
+  --ivory: oklch(.982 .004 155);
+  --paper: oklch(1 0 0);
+  --ink: oklch(.24 .018 160);
+  --ink-soft: oklch(.48 .018 160);
+  --line: oklch(.91 .013 155);
+  --brand-deep: oklch(.37 .13 28);
+  --navigation-surface: oklch(.235 .025 160);
+  --navigation-text: oklch(.98 .006 155);
+  --fresh: oklch(.52 .13 145);
+  --fresh-soft: oklch(.95 .045 145);
+  --sky: oklch(.51 .11 230);
+  --sky-soft: oklch(.95 .025 230);
+  --highlight: oklch(.84 .15 85);
+  --highlight-soft: oklch(.96 .045 85);
+  --shadow-rest: 0 3px 14px color-mix(in oklab, var(--ink) 4%, transparent);
+  --shadow-lift: 0 15px 32px -12px color-mix(in oklab, var(--ink) 19%, transparent);
+  --shadow-action: 0 7px 18px -5px color-mix(in oklab, var(--green) 32%, transparent);
+  --motion-ease: cubic-bezier(.22, 1, .36, 1);
+}
+html[data-theme="dark"] {
+  --ivory: oklch(.17 .012 160);
+  --paper: oklch(.215 .014 160);
+  --ink: oklch(.96 .009 155);
+  --ink-soft: oklch(.74 .015 155);
+  --line: oklch(.32 .016 160);
+  --navigation-surface: oklch(.145 .021 160);
+  --fresh: oklch(.78 .16 145);
+  --fresh-soft: oklch(.28 .045 145);
+  --sky: oklch(.78 .09 230);
+  --sky-soft: oklch(.28 .03 230);
+  --highlight-soft: oklch(.3 .045 85);
+}
+body, html[data-theme="dark"] body { background: var(--ivory); }
+body :is(h1, h2, h3, strong, .eyebrow) { letter-spacing: 0; }
+.sidebar {
+  background: var(--navigation-surface);
+  color: var(--navigation-text);
+  border-right: 1px solid color-mix(in oklab, var(--navigation-text) 9%, transparent);
+}
+.sidebar .brand { border-bottom: 1px solid color-mix(in oklab, var(--navigation-text) 12%, transparent); margin-bottom: 20px; }
+.sidebar nav { gap: 6px; }
+.sidebar nav button { border-radius: 8px; min-height: 48px; transition: background-color .2s, color .2s, translate .25s var(--motion-ease); }
+.sidebar nav button.active { background: var(--lime); color: var(--navigation-surface); box-shadow: var(--shadow-rest); }
+.sidebar nav button:hover { translate: 3px 0; }
+.location-card strong, .user-card strong { overflow-wrap: anywhere; }
+.topbar, html[data-theme="dark"] .topbar {
+  position: sticky;
+  background: color-mix(in oklab, var(--paper) 92%, transparent);
+  border-bottom-color: var(--line);
+}
+.topbar::after { height: 3px; background: linear-gradient(90deg, var(--green), var(--orange), var(--lime)); }
+.global-search { color: var(--ink-soft); }
+.global-search input::placeholder { color: var(--ink-soft); }
+.top-actions > button, .top-actions .help-wrap > button { border-radius: 8px; }
+.sync { color: var(--ink-soft); }
+.sync span { background: var(--fresh); box-shadow: 0 0 0 3px var(--fresh-soft); }
+.content { padding-top: 32px; }
+.hero-row { margin-bottom: 26px; }
+.hero-copy { line-height: 1.65; }
+.eyebrow { display: inline-flex; align-items: center; gap: 8px; }
+.eyebrow::before { content: ""; width: 18px; height: 3px; background: var(--green); border-radius: 2px; }
+.btn, .login-submit, .oauth-btn { border-radius: 8px; transition: translate .25s var(--motion-ease), box-shadow .25s, background-color .2s; }
+.btn-primary { background: var(--green); color: var(--on-brand); box-shadow: var(--shadow-action); }
+.btn-primary:hover { background: var(--brand-deep); }
+.btn-light { color: var(--navigation-surface); }
+.hero-actions .btn { min-height: 44px; height: auto; padding-top: 10px; padding-bottom: 10px; }
+.btn :is(svg), .text-btn svg, .globo-categories a svg { transition: translate .25s var(--motion-ease), rotate .25s var(--motion-ease); flex-shrink: 0; }
+.btn:hover > svg:last-child, .text-btn:hover svg { translate: 3px 0; }
+.btn:active, .login-submit:active { translate: 0 1px; }
+:is(button, a, input, select, textarea):focus-visible { outline: 3px solid var(--fresh); outline-offset: 3px; }
+.metric-card, .personal-metrics article, .donation-stats article, .real-recipe-card, .recipe-card, .institution-card {
+  border-radius: 8px;
+  box-shadow: var(--shadow-rest);
+  transition: translate .3s var(--motion-ease), box-shadow .3s, border-color .3s;
+}
+.metric-card { position: relative; border-top: 3px solid var(--fresh); }
+.metric-card:nth-child(2) { border-top-color: var(--green); }
+.metric-card:nth-child(3) { border-top-color: var(--highlight); }
+.metric-card:nth-child(4) { border-top-color: var(--sky); }
+.metric-card > strong { font-variant-numeric: tabular-nums; }
+.metric-card > small { color: var(--ink-soft); line-height: 1.5; }
+.icon-box { width: 40px; height: 40px; border-radius: 8px; }
+.sage, html[data-theme="dark"] .sage { background: var(--fresh-soft); color: var(--fresh); }
+.blue, html[data-theme="dark"] .blue { background: var(--sky-soft); color: var(--sky); }
+.lemon, html[data-theme="dark"] .lemon { background: var(--highlight-soft); color: var(--ink); }
+.impact-card, html[data-theme="dark"] .metric-card.impact-card { background: var(--navigation-surface); color: var(--navigation-text); }
+.impact-card > p, .impact-card > small { color: color-mix(in oklab, var(--navigation-text) 80%, transparent); }
+.impact-card::after, .insight-glow, .showcase-orbit, .login-showcase::before, .personal-welcome::after, .fiscal-hero::after, .home-recipes-hero::before, .practical-benefit::after, .ai-recipes::before { display: none; }
+.panel, html[data-theme="dark"] .panel { border-radius: 8px; background: var(--paper); border-color: var(--line); box-shadow: none; }
+.panel-head h2 { line-height: 1.4; }
+.panel-head p { color: var(--ink-soft); line-height: 1.5; }
+.panel-foot { border-radius: 0 0 8px 8px; }
+.personal-welcome {
+  background: var(--navigation-surface);
+  border-radius: 0;
+  border-left: 5px solid var(--lime);
+  padding: 30px;
+  min-height: 260px;
+  gap: 28px;
+}
+.personal-welcome h1 { line-height: 1.18; }
+.personal-welcome > div > p { color: color-mix(in oklab, var(--navigation-text) 82%, transparent); }
+.today-recipe { border: 0; border-left: 1px solid color-mix(in oklab, var(--navigation-text) 25%, transparent); background: transparent; border-radius: 0; }
+.personal-metrics article:nth-child(2) .icon-box { background: var(--coral-bg); color: var(--coral); }
+.personal-metrics article:nth-child(3) .icon-box { background: var(--sky-soft); color: var(--sky); }
+.personal-metrics article:nth-child(4) .icon-box { background: var(--highlight-soft); color: var(--ink); }
+.personal-metrics small, .donation-stats small, .history-row p { color: var(--ink-soft); }
+.quick-recipe, html[data-theme="dark"] .quick-recipe { background: var(--fresh-soft); color: var(--ink); border-top: 3px solid var(--fresh); }
+.quick-recipe .ai-label, .quick-recipe p { color: var(--fresh); }
+.quick-recipe .btn { background: var(--fresh); color: var(--on-brand); }
+.insight-panel, html[data-theme="dark"] .insight-panel { background: var(--navigation-surface); color: var(--navigation-text); }
+.globo-categories { column-gap: 28px; }
+.globo-categories a { transition: color .25s, background-color .25s; }
+.globo-categories a:hover { background: var(--fresh-soft); color: var(--fresh); }
+.globo-categories a:hover svg { translate: 3px -3px; }
+.recipe-view-tabs { gap: 6px; }
+.recipe-view-tabs button { transition: background-color .25s, color .25s, border-color .25s; }
+.recipe-view-tabs button:not(.active):hover { background: var(--fresh-soft); border-color: var(--fresh); color: var(--fresh); }
+.login-access, html[data-theme="dark"] .login-access { background: var(--ivory); }
+.login-showcase { background: var(--navigation-surface); }
+.login-showcase::after { opacity: .06; }
+.showcase-content h1 { font-size: 56px; letter-spacing: 0; line-height: 1.12; }
+.showcase-content > p { color: color-mix(in oklab, var(--navigation-text) 82%, transparent); }
+.login-benefits > div { border: 0; border-radius: 0; background: transparent; padding: 12px 0; }
+.login-input, html[data-theme="dark"] .login-input { background: var(--paper); border-color: var(--line); }
+.login-card, html[data-theme="dark"] .login-card { background: transparent; }
+.login-submit { background: var(--green); box-shadow: var(--shadow-action); }
+.login-theme-toggle, html[data-theme="dark"] .login-theme-toggle { background: var(--paper); color: var(--ink); }
+.login-intro, .signup-copy { color: var(--ink-soft); }
+
+@keyframes detailWaltz { 0%, 100% { transform: translateY(0) rotate(0); } 35% { transform: translateY(-3px) rotate(-7deg); } 65% { transform: translateY(-1px) rotate(5deg); } }
+@keyframes brandDrift { 0%, 100% { transform: translateY(0) rotate(0); } 50% { transform: translateY(-4px) rotate(-1deg); } }
+@keyframes accentTravel { 0%, 100% { transform: scaleX(.35); opacity: .5; } 50% { transform: scaleX(1); opacity: 1; } }
+@keyframes bellHello { 0%, 82%, 100% { transform: rotate(0); } 86% { transform: rotate(13deg); } 90% { transform: rotate(-11deg); } 94% { transform: rotate(7deg); } 97% { transform: rotate(-4deg); } }
+@media (prefers-reduced-motion: no-preference) {
+  .page-enter > * { animation-duration: .6s; animation-timing-function: var(--motion-ease); }
+  .brand img, .login-brand img, .mobile-login-logo img { animation: brandDrift 6s ease-in-out infinite; }
+  .icon-box svg, .welcome-icon svg, .ngo-logo svg, .ai-label svg, .showcase-kicker svg { animation: detailWaltz 6s ease-in-out infinite; transform-origin: center; }
+  .personal-metrics article:nth-child(2n) svg, .metric-card:nth-child(2n) .icon-box svg { animation-delay: -3s; }
+  .notification svg { animation: bellHello 9s ease-in-out infinite; transform-origin: top center; }
+  .topbar::after { animation: accentTravel 7s ease-in-out infinite; }
+  .pulse-dot { animation: elegantBreath 3s ease-in-out infinite; }
+  .real-recipe-image > button.saved svg { animation: popIn .4s var(--motion-ease); }
+}
+@media (hover: hover) and (pointer: fine) {
+  .metric-card:hover, .personal-metrics article:hover, .donation-stats article:hover, .real-recipe-card:hover, .institution-card:hover { translate: 0 -4px; transform: none; box-shadow: var(--shadow-lift); border-color: var(--fresh); }
+  .priority-row:hover, .table-row:not(.table-head):hover, .home-food-list > div:hover, .history-row:hover { background: var(--fresh-soft); transform: none; }
+}
+@media (max-width: 1100px) { .showcase-content h1 { font-size: 44px; } }
+@media (max-width: 760px) {
+  .content { padding-top: 24px; }
+  .topbar { height: 66px; }
+  .top-actions > .theme-toggle:first-of-type { display: grid; }
+  .personal-welcome { padding: 24px 20px; gap: 14px; }
+  .today-recipe { padding: 18px 0 0; border-left: 0; border-top: 1px solid color-mix(in oklab, var(--navigation-text) 25%, transparent); }
+  .personal-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .personal-metrics article { flex-direction: column; align-items: flex-start; padding: 14px; gap: 12px; }
+  .personal-metrics strong { font-size: 16px; }
+  .personal-metrics small { font-size: 13px; }
+  .login-page { background: var(--ivory); }
+  .login-card { border: 0; padding: 12px 0; box-shadow: none; }
+  .login-access { padding: 26px; }
+  .hero-row h1, .globo-catalog-heading h1 { font-size: 30px; line-height: 1.25; }
+  .metric-card:hover, .personal-metrics article:hover { transform: none; }
+  footer { flex-wrap: wrap; gap: 8px; line-height: 1.6; }
+}
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}
