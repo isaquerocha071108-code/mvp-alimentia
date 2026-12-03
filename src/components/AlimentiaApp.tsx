@@ -1125,7 +1125,7 @@ export default function App() {
       unit: String(form.get("unit")),
       expiry_date: String(form.get("expiry")),
       location: String(form.get("location")),
-      code: String(form.get("code") || "").trim() || undefined,
+      code: String(form.get("code") || "").trim(),
       unit_cost: Number(form.get("unit_cost") || 0),
     }, {
       onSuccess: () => { setModal(null); notify(`${name} adicionado com sucesso.`); },

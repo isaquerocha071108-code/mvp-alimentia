@@ -67,7 +67,7 @@ export function toLot(row: LotRow, profile?: Pick<ProfileRow, "critical_days" | 
   const warning = profile?.warning_days ?? 7;
   const days = daysUntil(row.expiry_date);
   const words = row.name.trim().split(/\s+/);
-  const initials = (words.length > 1 ? words[0]![0]! + words[1]![0]! : row.name.slice(0, 2)).toUpperCase();
+  const initials = (words.length > 1 ? (words[0]?.[0] ?? "") + (words[1]?.[0] ?? "") : row.name.slice(0, 2)).toUpperCase();
   return {
     id: row.id,
     code: row.code || `LT-${row.id.slice(0, 4).toUpperCase()}`,
@@ -310,7 +310,7 @@ export function weeklyTotals(movements: MovementRow[], kinds: string[], weeks = 
     if (!kinds.includes(m.kind)) continue;
     const age = now.getTime() - new Date(m.created_at).getTime();
     const idx = weeks - 1 - Math.floor(age / weekMs);
-    if (idx >= 0 && idx < weeks) result[idx]! += Number(m.quantity);
+    if (idx >= 0 && idx < weeks) result[idx] = (result[idx] ?? 0) + Number(m.quantity);
   }
   return result;
 }
