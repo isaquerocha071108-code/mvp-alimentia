@@ -15,6 +15,13 @@
       "when": 1796298076290,
       "tag": "0001_atomic_inventory_and_mvp_records",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796298642790,
+      "tag": "0002_profile_postal_location",
+      "breakpoints": true
     }
   ]
 }

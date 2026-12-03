@@ -1,11 +1,13 @@
 import { type FormEvent, useEffect, useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
+import { useQueryClient } from "@tanstack/react-query";
 import { AlertCircle, ArrowRight, Bell, Building2, CheckCircle2, ChefHat, Eye, EyeOff, Leaf, LockKeyhole, Mail, Moon, Sparkles, Sun, User, UserRound } from "lucide-react";
 import { LovableMark } from "@lovable.dev/cloud-auth-js/react";
 import logoAsset from "@/assets/alimentia-logo.png.asset.json";
 import { supabase } from "@/integrations/supabase/client";
 import { lovable } from "@/integrations/lovable";
 import { useTheme } from "@/hooks/use-theme";
+import { pendingAccountAccessKey } from "@/lib/account-access";
 
 type AccountType = "personal" | "business";
 type Mode = "signin" | "signup" | "forgot";
@@ -20,6 +22,7 @@ const errorText = (message: string) => {
 
 export default function AuthPage() {
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const { theme, toggleTheme } = useTheme();
   const [mode, setMode] = useState<Mode>("signin");
   const [accountType, setAccountType] = useState<AccountType>("personal");
@@ -62,8 +65,12 @@ export default function AuthPage() {
         if (data.session) navigate({ to: "/painel", replace: true });
         else { setNotice("Conta criada! Enviamos um link de confirmação para o seu e-mail."); setMode("signin"); }
       } else {
-        const { error: e } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
+        const { data, error: e } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
         if (e) throw e;
+        sessionStorage.removeItem(pendingAccountAccessKey);
+        const { error: profileError } = await supabase.from("profiles").update({ account_type: accountType, updated_at: new Date().toISOString() }).eq("id", data.user.id);
+        if (profileError) throw profileError;
+        queryClient.removeQueries({ queryKey: ["profile"] });
         navigate({ to: "/painel", replace: true });
       }
     } catch (e) {
@@ -75,9 +82,11 @@ export default function AuthPage() {
 
   const social = async (provider: "google" | "lovable") => {
     setError("");
+    sessionStorage.setItem(pendingAccountAccessKey, accountType);
     const result = await lovable.auth.signInWithOAuth(provider, { redirect_uri: window.location.origin });
-    if (result.error) { setError("Não foi possível entrar com essa conta agora."); return; }
+    if (result.error) { sessionStorage.removeItem(pendingAccountAccessKey); setError("Não foi possível entrar com essa conta agora."); return; }
     if (result.redirected) return;
+    queryClient.removeQueries({ queryKey: ["profile"] });
     navigate({ to: "/painel", replace: true });
   };
 
@@ -114,9 +123,9 @@ export default function AuthPage() {
           </div>
           <p className="login-intro">{mode === "signup" ? "Escolha o tipo de conta e comece a cuidar melhor dos seus alimentos." : mode === "forgot" ? "Informe seu e-mail e enviaremos um link para criar uma nova senha." : "Entre para continuar cuidando melhor dos seus alimentos."}</p>
 
-          {mode === "signup" && <div className="account-switch" role="tablist" aria-label="Tipo de conta">
-            <button className={accountType === "personal" ? "active" : ""} onClick={() => setAccountType("personal")} type="button"><User size={17} /><span>Pessoa física<small>Minha casa</small></span></button>
-            <button className={accountType === "business" ? "active" : ""} onClick={() => setAccountType("business")} type="button"><Building2 size={17} /><span>Corporativo<small>Meu negócio</small></span></button>
+          {mode !== "forgot" && <div className="account-switch" role="group" aria-label="Tipo de acesso">
+            <button aria-pressed={accountType === "personal"} disabled={loading} className={accountType === "personal" ? "active" : ""} onClick={() => setAccountType("personal")} type="button"><User size={17} /><span>Pessoa física<small>Minha casa</small></span></button>
+            <button aria-pressed={accountType === "business"} disabled={loading} className={accountType === "business" ? "active" : ""} onClick={() => setAccountType("business")} type="button"><Building2 size={17} /><span>Corporativo<small>Meu negócio</small></span></button>
           </div>}
 
           <form className="login-form" onSubmit={submit}>

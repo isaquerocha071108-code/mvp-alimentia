@@ -35,4 +35,7 @@ use the editor.
 - Inventory movements use a row-locked database transaction and intake triggers so balances and history cannot diverge.
 - AI generation uses an authenticated server function, excludes expired stock, and persists generated recipes for repeat visits.
 - Keep the imported CSS theme as the visual authority; add new presentation rules in styles.css rather than scattering styles.
-- Institution entries are user-provided contacts, not verified partners; never claim messages were sent unless a delivery provider confirms it.
+- Institution contacts are user-provided; Google Places results are externally sourced, not verified partners or confirmed food recipients; never claim messages were sent without delivery confirmation.
+- CEP discovery uses an authenticated, user-triggered Google gateway search bounded to 20 results; keep Places results in a five-minute transient query cache, never persist Google coordinates, and persist only the user-entered CEP to reduce costs without retaining provider content indefinitely.
+- Keep institution discovery in a focused component and its authenticated server function; donation selection passes only the chosen recipient into the existing donation workflow.
+- Login account selection updates only the owner's interface preference; full-page OAuth carries the validated choice in same-origin session storage and consumes it before loading the private profile.

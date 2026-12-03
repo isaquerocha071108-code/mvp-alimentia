@@ -242,6 +242,11 @@ export type Database = {
           id: string
           monthly_goal: number
           org_name: string
+          postal_code: string
+          postal_lat: number | null
+          postal_lng: number | null
+          postal_locality: string
+          postal_located_at: string | null
           updated_at: string
           warning_days: number
         }
@@ -255,6 +260,11 @@ export type Database = {
           id: string
           monthly_goal?: number
           org_name?: string
+          postal_code?: string
+          postal_lat?: number | null
+          postal_lng?: number | null
+          postal_locality?: string
+          postal_located_at?: string | null
           updated_at?: string
           warning_days?: number
         }
@@ -267,6 +277,11 @@ export type Database = {
           id?: string
           monthly_goal?: number
           org_name?: string
+          postal_code?: string
+          postal_lat?: number | null
+          postal_lng?: number | null
+          postal_locality?: string
+          postal_located_at?: string | null
           updated_at?: string
           warning_days?: number
         }

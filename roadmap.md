@@ -8,3 +8,7 @@
 - [x] Eliminar alegações fictícias de instituições verificadas e envio de mensagens
 - [x] Verificar todos os menus, salvar/recarregar, isolamento de dados e IA
 - [ ] Confirmar recebimento dos e-mails de cadastro e recuperação — depende de teste na caixa de entrada do usuário
+- [x] Buscar instituições reais no Google por CEP para contas pessoais e corporativas
+- [x] Verificar CEP salvo e rejeição de CEP inválido nos dois acessos; seleção encaminha à doação
+- [x] Oferecer escolha entre acesso corporativo e pessoa física na tela de login
+- [ ] Validar resultados reais do Google e seleção para doação na origem publicada autorizada — consultas Google indisponíveis no ambiente de verificação

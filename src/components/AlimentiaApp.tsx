@@ -5,6 +5,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { supabase } from "@/integrations/supabase/client";
 import { useTheme } from "@/hooks/use-theme";
 import { generateAiRecipes, type AiRecipe } from "@/lib/ai-recipes.functions";
+import { InstitutionFinder } from "@/components/InstitutionFinder";
 import {
   type DonationRow, type Lot, type MovementRow, type ProfileRow, type Status,
   donationFlow, fmtMoney, fmtNumber, sumWhere, timeAgo, toLot, weeklyTotals,
@@ -89,6 +90,7 @@ const personalNavItems: { label: Page; icon: typeof LayoutDashboard; count?: num
   { label: "Meus alimentos", icon: Package },
   { label: "Receitas IA", icon: ChefHat },
   { label: "Doações", icon: HandHeart },
+  { label: "Instituições", icon: Landmark },
   { label: "Impacto", icon: Leaf },
   { label: "Histórico", icon: History },
 ];
@@ -679,8 +681,8 @@ function VerifiedRecipes({ notify, accountType, lots }: { notify: (message: stri
 
 
 
-function DonationsPage({ accountType, notify, donations, lots }: { accountType: AccountType; notify: (message: string) => void; donations: DonationRow[]; lots: Lot[] }) {
-  const [step, setStep] = useState<"list" | "new" | "success">("list");
+function DonationsPage({ accountType, notify, donations, lots, selectedInstitution }: { accountType: AccountType; notify: (message: string) => void; donations: DonationRow[]; lots: Lot[]; selectedInstitution: string }) {
+  const [step, setStep] = useState<"list" | "new" | "success">(selectedInstitution ? "new" : "list");
   const [filter, setFilter] = useState<"Todas" | "Em andamento" | "Recebidas">("Todas");
   const institutionQuery = useQuery({ queryKey: ["institutions"], queryFn: async () => { const { data, error } = await supabase.from("institutions").select("name").order("name"); if (error) throw error; return data; } });
   const partnerInstitutions = institutionQuery.data ?? [];
@@ -713,7 +715,7 @@ function DonationsPage({ accountType, notify, donations, lots }: { accountType: 
       {step === "new" ? <section className="donation-form-layout">
         <form className="panel donation-form" onSubmit={submit}>
           <div className="panel-head"><div><h2>Preparar doação</h2><p>Informe apenas alimentos dentro da validade e em boas condições.</p></div></div>
-          <div className="form-grid"><label className="wide">Alimento<span>*</span><input name="title" required list="donation-lots" placeholder="Ex.: 5 pacotes de arroz" /><datalist id="donation-lots">{lots.map(l => <option key={l.id} value={l.name} />)}</datalist></label><label>Quantidade<span>*</span><input name="quantity" required type="number" min="0.1" step="0.1" placeholder="0" /></label><label>Validade<span>*</span><input name="expiry" required type="date" /></label><label className="wide">Instituição<input name="institution" required list="institution-options" placeholder="Nome da instituição receptora" /><datalist id="institution-options">{partnerInstitutions.map(item => <option key={item.name} value={item.name} />)}</datalist></label><label className="wide">Condições e observações<span>*</span><textarea name="notes" required placeholder="Embalagem lacrada, condições de armazenamento..." /></label></div>
+          <div className="form-grid"><label className="wide">Alimento<span>*</span><input name="title" required list="donation-lots" placeholder="Ex.: 5 pacotes de arroz" /><datalist id="donation-lots">{lots.map(l => <option key={l.id} value={l.name} />)}</datalist></label><label>Quantidade<span>*</span><input name="quantity" required type="number" min="0.1" step="0.1" placeholder="0" /></label><label>Validade<span>*</span><input name="expiry" required type="date" /></label><label className="wide">Instituição<input name="institution" defaultValue={selectedInstitution} required list="institution-options" placeholder="Nome da instituição receptora" /><datalist id="institution-options">{partnerInstitutions.map(item => <option key={item.name} value={item.name} />)}</datalist></label><label className="wide">Condições e observações<span>*</span><textarea name="notes" required placeholder="Embalagem lacrada, condições de armazenamento..." /></label></div>
           <label className="safety-check"><input required type="checkbox" /><span>Confirmo que verifiquei validade, integridade da embalagem e condições de armazenamento.</span></label>
           <div className="modal-actions"><button type="button" className="btn btn-secondary" onClick={() => setStep("list")}>Cancelar</button><button type="submit" disabled={add.isPending} className="btn btn-primary">{add.isPending ? "Salvando..." : "Solicitar contato"} <ArrowRight size={16} /></button></div>
         </form>
@@ -730,7 +732,7 @@ function DonationsPage({ accountType, notify, donations, lots }: { accountType: 
   );
 }
 
-function InstitutionsPage({ notify }: { notify: (message: string) => void; onNavigate: (page: Page) => void }) {
+function InstitutionsPage({ notify, profile, onDonate }: { notify: (message: string) => void; profile: ProfileRow; onDonate: (name: string) => void }) {
   const qc = useQueryClient();
   const [query, setQuery] = useState("");
   const [adding, setAdding] = useState(false);
@@ -738,7 +740,9 @@ function InstitutionsPage({ notify }: { notify: (message: string) => void; onNav
   const institutions = useQuery({ queryKey: ["institutions"], queryFn: async () => { const { data, error } = await supabase.from("institutions").select("*").order("name"); if (error) throw error; return data; } });
   const add = useMutation({ mutationFn: async (f: FormData) => { const { error } = await supabase.from("institutions").insert({ name: String(f.get("name")), city: String(f.get("city") || ""), accepts: String(f.get("accepts") || ""), email: String(f.get("email") || ""), phone: String(f.get("phone") || ""), notes: String(f.get("notes") || "") }); if (error) throw error; }, onSuccess: () => { qc.invalidateQueries({ queryKey: ["institutions"] }); setAdding(false); notify("Instituição cadastrada."); } });
   const results = (institutions.data ?? []).filter(i => `${i.name} ${i.city} ${i.accepts}`.toLowerCase().includes(query.toLowerCase()));
-  return <><section className="hero-row page-hero"><div><p className="eyebrow">PARCEIROS DE IMPACTO</p><h1>Instituições e ONGs</h1><p className="hero-copy">Seu cadastro de organizações receptoras e contatos.</p></div><button className="btn btn-primary" onClick={() => setAdding(!adding)}><Plus size={17} /> Cadastrar instituição</button></section>
+  return <><section className="hero-row page-hero"><div><p className="eyebrow">REDE DE SOLIDARIEDADE</p><h1>Instituições e ONGs</h1><p className="hero-copy">Organizações da sua região e contatos cadastrados por você.</p></div><button className="btn btn-primary" onClick={() => setAdding(!adding)}><Plus size={17} /> Cadastrar instituição</button></section>
+  <InstitutionFinder profile={profile} onDonate={onDonate} />
+  <h2 className="saved-institutions-heading">Meus contatos</h2>
   {adding && <form className="panel settings-card" onSubmit={e => { e.preventDefault(); add.mutate(new FormData(e.currentTarget)); }}><div className="form-grid"><label>Nome<input name="name" required /></label><label>Cidade<input name="city" /></label><label>E-mail<input type="email" name="email" /></label><label>Telefone<input name="phone" /></label><label className="wide">Alimentos aceitos<input name="accepts" /></label><label className="wide">Observações<textarea name="notes" /></label></div><div className="modal-actions"><button className="btn btn-secondary" type="button" onClick={() => setAdding(false)}>Cancelar</button><button className="btn btn-primary" disabled={add.isPending}>Salvar instituição</button></div></form>}
   <section className="institution-search"><label className="search-box"><Search size={18} /><input value={query} onChange={e => setQuery(e.target.value)} placeholder="Buscar instituição ou alimento aceito..." /></label></section>
   <section className="institution-grid">{results.map(i => <article className="panel institution-card" key={i.id}><div className="institution-top"><span className="ngo-logo"><Landmark size={23} /></span><span className="verified">Cadastro próprio</span></div><h2>{i.name}</h2><p><MapPin size={14} /> {i.city || "Cidade não informada"}</p><div><small>RECEBE</small><strong>{i.accepts || "Consulte a instituição"}</strong></div>{details === i.id && <div className="institution-details"><p>{i.email || "Sem e-mail cadastrado"}</p><p>{i.phone || "Sem telefone cadastrado"}</p><p>{i.notes}</p></div>}<div className="institution-actions"><button className="btn btn-secondary" onClick={() => setDetails(details === i.id ? null : i.id)}>Ver detalhes</button>{i.email ? <a className="btn btn-primary" href={`mailto:${i.email}?subject=Doação%20de%20alimentos`}>Entrar em contato</a> : <button className="btn btn-secondary" onClick={() => { setDetails(i.id); notify(i.phone ? `Telefone: ${i.phone}` : "Cadastre os dados de contato da instituição."); }}>Contato</button>}</div></article>)}</section>
@@ -1003,6 +1007,7 @@ function SettingsPage({ profile, notify, theme, onToggleTheme, onSignOut }: Shar
       display_name: String(f.get("display_name") || "").trim(),
       org_name: String(f.get("org_name") || "").trim(),
       account_type: f.get("account_type") === "business" ? "business" : "personal",
+      postal_code: String(f.get("postal_code") || "").replace(/\D/g, ""),
       critical_days: critical,
       warning_days: warning,
       monthly_goal: Math.max(1, Number(f.get("monthly_goal")) || 25),
@@ -1014,7 +1019,7 @@ function SettingsPage({ profile, notify, theme, onToggleTheme, onSignOut }: Shar
       <section className="hero-row page-hero"><div><p className="eyebrow">PREFERÊNCIAS</p><h1>Configurações</h1><p className="hero-copy">Personalize seu perfil, prazos de alerta e a forma de usar a AlimentIA.</p></div></section>
       <form className="settings-grid" onSubmit={save} key={profile.updated_at}>
         <section className="panel settings-card"><div className="panel-head"><div><h2><UserRound size={18} /> Perfil</h2><p>{email}</p></div></div>
-          <div className="form-grid"><label className="wide">Seu nome<input name="display_name" defaultValue={profile.display_name} maxLength={80} /></label><label className="wide">Nome da casa ou do estabelecimento<input name="org_name" defaultValue={profile.org_name} maxLength={80} placeholder="Ex.: Casa da Marina" /></label><label className="wide">Tipo de conta<select name="account_type" defaultValue={profile.account_type}><option value="personal">Pessoa física · minha casa</option><option value="business">Corporativo · meu negócio</option></select></label></div>
+          <div className="form-grid"><label className="wide">Seu nome<input name="display_name" defaultValue={profile.display_name} maxLength={80} /></label><label className="wide">Nome da casa ou do estabelecimento<input name="org_name" defaultValue={profile.org_name} maxLength={80} placeholder="Ex.: Casa da Marina" /></label><label className="wide">CEP da residência ou estabelecimento<input name="postal_code" inputMode="numeric" autoComplete="postal-code" pattern="[0-9]{5}-?[0-9]{3}" maxLength={9} defaultValue={profile.postal_code} placeholder="00000-000" /></label><label className="wide">Tipo de conta<select name="account_type" defaultValue={profile.account_type}><option value="personal">Pessoa física · minha casa</option><option value="business">Corporativo · meu negócio</option></select></label></div>
         </section>
         <section className="panel settings-card"><div className="panel-head"><div><h2><Bell size={18} /> Alertas e metas</h2><p>Defina quando um alimento entra em atenção.</p></div></div>
           <div className="form-grid"><label>Crítico até (dias)<input name="critical_days" type="number" min={0} max={30} defaultValue={profile.critical_days} /></label><label>Atenção até (dias)<input name="warning_days" type="number" min={1} max={60} defaultValue={profile.warning_days} /></label><label className="wide">Meta mensal de itens aproveitados<input name="monthly_goal" type="number" min={1} max={10000} defaultValue={profile.monthly_goal} /></label></div>
@@ -1032,6 +1037,7 @@ function SettingsPage({ profile, notify, theme, onToggleTheme, onSignOut }: Shar
 type AccountType = "personal" | "business";
 
 export default function App() {
+  const [selectedInstitution, setSelectedInstitution] = useState("");
   const routerNavigate = useNavigate();
   const queryClient = useQueryClient();
   const { theme, toggleTheme } = useTheme();
@@ -1098,8 +1104,8 @@ export default function App() {
     if (page === "Estoque") return <Inventory {...shared} />;
     if (page === "Alertas") return <AlertsPage {...shared} />;
     if (page === "Receitas IA") return <VerifiedRecipes notify={notify} accountType={accountType} lots={lots} />;
-    if (page === "Doações") return <DonationsPage accountType={accountType} notify={notify} donations={donations} lots={lots} />;
-    if (page === "Instituições") return <InstitutionsPage notify={notify} onNavigate={navigate} />;
+    if (page === "Doações") return <DonationsPage accountType={accountType} notify={notify} donations={donations} lots={lots} selectedInstitution={selectedInstitution} />;
+    if (page === "Instituições") return <InstitutionsPage notify={notify} profile={profile} onDonate={name => { setSelectedInstitution(name); navigate("Doações"); }} />;
     if (page === "Benefícios fiscais") return <TaxBenefitsPage notify={notify} />;
     if (page === "Impacto") return <PersonalImpact {...shared} />;
     if (page === "Análises") return <AnalyticsPage {...shared} />;

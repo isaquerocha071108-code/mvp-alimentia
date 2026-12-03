@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import type { Database } from "@/integrations/supabase/types";
+import { parseAccountAccess, pendingAccountAccessKey } from "@/lib/account-access";
 
 export type ProfileRow = Database["public"]["Tables"]["profiles"]["Row"];
 export type LotRow = Database["public"]["Tables"]["food_lots"]["Row"];
@@ -106,6 +107,12 @@ export function useProfile() {
     queryKey: keys.profile,
     queryFn: async () => {
       const id = await currentUserId();
+      const pendingAccess = typeof window === "undefined" ? null : parseAccountAccess(sessionStorage.getItem(pendingAccountAccessKey));
+      if (pendingAccess) {
+        const { error: accessError } = await supabase.from("profiles").update({ account_type: pendingAccess, updated_at: new Date().toISOString() }).eq("id", id);
+        if (accessError) throw accessError;
+        sessionStorage.removeItem(pendingAccountAccessKey);
+      }
       const { data, error } = await supabase.from("profiles").select("*").eq("id", id).maybeSingle();
       if (error) throw error;
       if (data) return data;
@@ -288,7 +295,7 @@ export function useContactInstitution() {
 export function useUpdateProfile() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async (patch: Partial<Pick<ProfileRow, "display_name" | "org_name" | "account_type" | "critical_days" | "warning_days" | "monthly_goal" | "email_notifications">>) => {
+    mutationFn: async (patch: Partial<Pick<ProfileRow, "display_name" | "org_name" | "account_type" | "critical_days" | "warning_days" | "monthly_goal" | "email_notifications" | "postal_code">>) => {
       const id = await currentUserId();
       const { error } = await supabase.from("profiles").update({ ...patch, updated_at: new Date().toISOString() }).eq("id", id);
       if (error) throw error;

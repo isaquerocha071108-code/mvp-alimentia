@@ -1,0 +1,2 @@
+ALTER TABLE public.profiles ADD COLUMN postal_code text NOT NULL DEFAULT '', ADD COLUMN postal_lat double precision, ADD COLUMN postal_lng double precision, ADD COLUMN postal_locality text NOT NULL DEFAULT '', ADD COLUMN postal_located_at timestamptz;
+ALTER TABLE public.profiles ADD CONSTRAINT profiles_postal_format CHECK (postal_code = '' OR postal_code ~ '^[0-9]{8}$');

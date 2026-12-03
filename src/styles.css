@@ -765,6 +765,25 @@ nav button:hover svg, nav button.active svg { transform: scale(1.12); }
   *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
 }
 .insight-panel { overflow: hidden; }
+.institution-finder { border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); padding: 22px 0; margin-bottom: 24px; }
+.finder-heading { display: flex; align-items: center; gap: 12px; color: var(--ink); margin-bottom: 18px; }
+.finder-heading h2 { font-size: 21px; margin: 0; }
+.finder-heading p { margin: 4px 0 0; color: var(--ink-soft); font-size: 15px; }
+.finder-form { display: grid; grid-template-columns: minmax(140px,1fr) minmax(150px,1fr) auto; gap: 12px; align-items: end; }
+.finder-form label { display: grid; gap: 8px; font-size: 14px; font-weight: 600; }
+.finder-form input, .finder-form select { min-width: 0; width: 100%; height: 46px; border: 1px solid var(--line); border-radius: 8px; padding: 0 12px; color: var(--ink); background: var(--paper); font: inherit; }
+.finder-form .btn { min-height: 46px; }
+.finder-results-heading { display: flex; flex-direction: column; gap: 6px; margin: 22px 0 12px; }
+.finder-results-heading span, .finder-disclaimer { color: var(--ink-soft); font-size: 14px; line-height: 1.6; }
+.finder-error { color: var(--coral); background: var(--coral-bg); padding: 12px; border-radius: 8px; margin-top: 12px; }
+.finder-loading { display: flex; align-items: center; gap: 10px; color: var(--ink-soft); padding: 24px 0; }
+.google-institution h3 { font-size: 19px; line-height: 1.4; margin: 14px 0; }
+.google-institution { min-width: 0; display: flex; flex-direction: column; overflow-wrap: anywhere; }
+.google-institution .institution-actions { margin-top: auto; padding-top: 20px; display: flex; flex-wrap: wrap; gap: 8px; }
+.google-institution .institution-actions .btn { flex: 1; min-height: 44px; height: auto; white-space: normal; text-align: center; }
+.saved-institutions-heading { font-size: 22px; margin-bottom: 16px; }
+@media (max-width: 1000px) { .finder-form { grid-template-columns: minmax(0,1fr) minmax(0,1fr); } .finder-form .btn { grid-column: 1 / -1; } }
+@media (max-width: 440px) { .finder-form { grid-template-columns: minmax(0,1fr); } }
 @media(max-width:760px) {
  .settings-grid { grid-template-columns:minmax(0,1fr); }
  .donation-history .panel-head { flex-wrap:wrap; gap:12px; }
