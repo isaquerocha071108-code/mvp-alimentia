@@ -1,4 +1,4 @@
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useEffect, useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { AlertCircle, ArrowRight, CheckCircle2, LockKeyhole } from "lucide-react";
 import logoAsset from "@/assets/alimentia-logo.png.asset.json";
@@ -10,8 +10,16 @@ export default function ResetPasswordPage() {
   const [error, setError] = useState("");
   const [done, setDone] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [validRecovery, setValidRecovery] = useState(false);
+  useEffect(() => {
+    const recovery = new URLSearchParams(window.location.hash.slice(1)).get("type") === "recovery";
+    setValidRecovery(recovery);
+    const { data } = supabase.auth.onAuthStateChange(event => { if(event === "PASSWORD_RECOVERY") setValidRecovery(true); });
+    return () => data.subscription.unsubscribe();
+  }, []);
   const submit = async (e: FormEvent) => {
     e.preventDefault();
+    if (!validRecovery) { setError("Abra o link de recuperação enviado ao seu e-mail."); return; }
     if (password.length < 8) { setError("A senha precisa ter pelo menos 8 caracteres."); return; }
     setLoading(true); setError("");
     const { error: err } = await supabase.auth.updateUser({ password });

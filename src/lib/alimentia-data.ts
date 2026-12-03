@@ -168,8 +168,6 @@ export function useAddLot() {
     mutationFn: async (input: NewLotInput) => {
       const { data, error } = await supabase.from("food_lots").insert({ ...input, code: input.code || `LT-${Math.floor(1000 + Math.random() * 9000)}` }).select("*").single();
       if (error) throw error;
-      const { error: mError } = await supabase.from("movements").insert({ lot_id: data.id, lot_name: data.name, category: data.category, kind: "Entrada", quantity: data.quantity, unit: data.unit, value: Number(data.quantity) * Number(data.unit_cost), reason: "Cadastro" });
-      if (mError) throw mError;
       return data;
     },
     onSuccess: () => {
@@ -198,7 +196,7 @@ export function useAddSampleLots() {
       ].map((r) => ({ ...r, code: `LT-${Math.floor(1000 + Math.random() * 9000)}` }));
       const { data, error } = await supabase.from("food_lots").insert(rows).select("*");
       if (error) throw error;
-      await supabase.from("movements").insert(data.map((d) => ({ lot_id: d.id, lot_name: d.name, category: d.category, kind: "Entrada", quantity: d.quantity, unit: d.unit, value: Number(d.quantity) * Number(d.unit_cost), reason: "Exemplo" })));
+
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: keys.lots });
@@ -215,11 +213,8 @@ export function useRegisterMove() {
     mutationFn: async ({ lot, kind, quantity, reason, note }: MoveInput) => {
       if (quantity <= 0) throw new Error("Informe uma quantidade maior que zero.");
       if (quantity > lot.quantity) throw new Error("A quantidade não pode superar o saldo disponível.");
-      const remaining = Number((lot.quantity - quantity).toFixed(3));
-      const { error } = await supabase.from("food_lots").update({ quantity: remaining }).eq("id", lot.id);
+      const { error } = await supabase.rpc("record_food_movement", { p_lot_id: lot.id, p_kind: kind, p_quantity: quantity, p_reason: reason, p_note: note });
       if (error) throw error;
-      const { error: mError } = await supabase.from("movements").insert({ lot_id: lot.id, lot_name: lot.name, category: lot.category, kind, quantity, unit: lot.unit, value: quantity * lot.unitCost, reason, note });
-      if (mError) throw mError;
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: keys.lots });

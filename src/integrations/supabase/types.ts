@@ -94,6 +94,28 @@ export type Database = {
         }
         Relationships: []
       }
+      generated_recipes: {
+        Row: {
+          created_at: string
+          id: string
+          recipes: NonNullable<Json>
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          id?: string
+          recipes?: NonNullable<Json>
+          user_id?: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          recipes?: NonNullable<Json>
+          user_id?: string
+        }
+        Relationships: []
+      }
       institution_contacts: {
         Row: {
           created_at: string
@@ -115,6 +137,43 @@ export type Database = {
           id?: string
           institution?: string
           message?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
+      institutions: {
+        Row: {
+          accepts: string
+          city: string
+          created_at: string
+          email: string
+          id: string
+          name: string
+          notes: string
+          phone: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          accepts?: string
+          city?: string
+          created_at?: string
+          email?: string
+          id?: string
+          name: string
+          notes?: string
+          phone?: string
+          user_id?: string
+        }
+        Update: {
+          accepts?: string
+          city?: string
+          created_at?: string
+          email?: string
+          id?: string
+          name?: string
+          notes?: string
+          phone?: string
           user_id?: string
         }
         Relationships: []
@@ -232,12 +291,52 @@ export type Database = {
         }
         Relationships: []
       }
+      tax_settings: {
+        Row: {
+          checked_docs: NonNullable<Json>
+          donation_value: number
+          operating_profit: number
+          recipient: string
+          regime: string
+          uf: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          checked_docs?: NonNullable<Json>
+          donation_value?: number
+          operating_profit?: number
+          recipient?: string
+          regime?: string
+          uf?: string
+          user_id?: string
+        }
+        Update: {
+          checked_docs?: NonNullable<Json>
+          donation_value?: number
+          operating_profit?: number
+          recipient?: string
+          regime?: string
+          uf?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
     }
     Views: {
       [_ in never]: never
     }
     Functions: {
-      [_ in never]: never
+      record_food_movement: {
+        Args: {
+          p_kind: string
+          p_lot_id: string
+          p_note: string
+          p_quantity: number
+          p_reason: string
+        }
+        Returns: undefined
+      }
     }
     Enums: {
       [_ in never]: never

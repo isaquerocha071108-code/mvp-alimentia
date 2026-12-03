@@ -764,3 +764,18 @@ nav button:hover svg, nav button.active svg { transform: scale(1.12); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
 }
+.insight-panel { overflow: hidden; }
+@media(max-width:760px) {
+ .settings-grid { grid-template-columns:minmax(0,1fr); }
+ .donation-history .panel-head { flex-wrap:wrap; gap:12px; }
+ .alert-tabs.compact { width:100%; flex-wrap:wrap; }
+ .pantry-cards article { grid-template-columns:40px minmax(0,1fr); }
+ .pantry-cards article .pantry-actions { grid-column:2; flex-direction:row; flex-wrap:wrap; }
+ .donation-row { flex-wrap:wrap; gap:10px; }
+ .donation-row > div { min-width:0; flex:1; }
+ .donation-row .donation-status { margin-left:44px; }
+ .content { overflow-x:clip; }
+ .toast { max-width:calc(100vw - 32px); right:16px; }
+ .settings-card { min-width:0; }
+ .hero-actions .btn { min-height:44px; height:auto; padding:10px 14px; }
+}

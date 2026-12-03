@@ -30,6 +30,9 @@ use the editor.
 <!-- LOVABLE:END -->
 
 ## AlimentIA
-- The app UI lives in src/components/AlimentiaApp.tsx (ported from a Figma Make prototype), rendered by the / route; why: keeps the prototype's single-screen state machine intact.
-- Prototype styles use plain CSS classes appended to src/styles.css with their own hex variables (--ink, --green...); why: faithful port, don't convert to shadcn tokens piecemeal.
-- All data (lots, recipes, institutions) is in-code demo data and login is a mock; why: the source had no backend.
+- Auth screens are public; the app lives under the authenticated layout and validates sessions before rendering private data, because a client screen is not an access boundary.
+- All user data is scoped by auth.uid() RLS; account type only changes the interface and grants no administrative privileges.
+- Inventory movements use a row-locked database transaction and intake triggers so balances and history cannot diverge.
+- AI generation uses an authenticated server function, excludes expired stock, and persists generated recipes for repeat visits.
+- Keep the imported CSS theme as the visual authority; add new presentation rules in styles.css rather than scattering styles.
+- Institution entries are user-provided contacts, not verified partners; never claim messages were sent unless a delivery provider confirms it.

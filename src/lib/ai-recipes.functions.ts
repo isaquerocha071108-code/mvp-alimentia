@@ -21,6 +21,7 @@ export const generateAiRecipes = createServerFn({ method: "POST" })
       .from("food_lots")
       .select("name, quantity, unit, expiry_date")
       .gt("quantity", 0)
+      .gte("expiry_date", new Date().toISOString().slice(0, 10))
       .order("expiry_date", { ascending: true })
       .limit(15);
     const list = (lots ?? []).map((l) => `${l.name} (${l.quantity} ${l.unit}, vence ${l.expiry_date})`).join("; ");
@@ -62,6 +63,7 @@ export const generateAiRecipes = createServerFn({ method: "POST" })
         if (event.type === "response.output_text.delta") text += event.delta;
       }
       const parsed = JSON.parse(text) as { recipes: AiRecipe[] };
+      await context.supabase.from("generated_recipes").insert({ recipes: JSON.parse(JSON.stringify(parsed.recipes.slice(0, 3))) });
       return { recipes: parsed.recipes.slice(0, 3) };
     } catch (error) {
       if (error instanceof GatewayError) {

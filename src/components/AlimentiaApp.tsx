@@ -1,6 +1,6 @@
 import { type FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { supabase } from "@/integrations/supabase/client";
 import { useTheme } from "@/hooks/use-theme";
@@ -271,7 +271,7 @@ function Dashboard({ lots, movements, donations, profile, onNewLot, onMove, onNa
   const riskLots = lots.filter((lot) => lot.status !== "Saudável");
   const [chartPeriod, setChartPeriod] = useState(0);
   const periods = [{ label: "6 semanas", weeks: 6 }, { label: "12 semanas", weeks: 12 }, { label: "26 semanas", weeks: 26 }];
-  const weeks = periods[chartPeriod]!.weeks;
+  const weeks = periods[chartPeriod]?.weeks ?? 6;
   const saved = weeklyTotals(movements, ["Consumo", "Doação"], weeks);
   const maxSaved = Math.max(1, ...saved);
   const savedTotal = saved.reduce((a, b) => a + b, 0);
@@ -368,7 +368,7 @@ function Dashboard({ lots, movements, donations, profile, onNewLot, onMove, onNa
         <article className="panel chart-panel">
           <div className="panel-head">
             <div><h2>Desperdício evitado</h2><p>Consumo e doações registrados · últimas {weeks} semanas</p></div>
-            <button className="period-btn" onClick={() => { const next = (chartPeriod + 1) % periods.length; setChartPeriod(next); notify(`Período alterado para ${periods[next]!.label}.`); }}>{periods[chartPeriod]!.label} <ChevronDown size={14} /></button>
+            <button className="period-btn" onClick={() => { const next = (chartPeriod + 1) % periods.length; setChartPeriod(next); notify(`Período alterado para ${periods[next]?.label ?? ""}.`); }}>{periods[chartPeriod]?.label} <ChevronDown size={14} /></button>
           </div>
           <div className="chart-body">
             <div className="chart-summary"><strong>{fmtNumber(savedTotal)} un/kg</strong><span className="trend neutral">aproveitados no período</span></div>
@@ -400,7 +400,7 @@ function Dashboard({ lots, movements, donations, profile, onNewLot, onMove, onNa
       <section className="panel activity-panel">
         <div className="panel-head"><div><h2>Atividade recente</h2><p>Rastreabilidade das últimas movimentações</p></div><button className="text-btn" onClick={() => onNavigate("Histórico")}>Ver histórico <ArrowRight size={15} /></button></div>
         <div className="activity-list">
-          {movements.slice(0, 4).map((m) => { const k = kindIcon[m.kind] ?? kindIcon["Ajuste"]!; return (
+          {movements.slice(0, 4).map((m) => { const k = kindIcon[m.kind] ?? { icon: SlidersHorizontal, tone: "lemon" }; return (
             <div className="activity-item" key={m.id}>
               <span className={`icon-box ${k.tone}`}><k.icon size={17} /></span>
               <div><strong>{m.kind === "Entrada" ? "Entrada de lote" : `Baixa: ${m.kind.toLowerCase()}`}</strong><span>{fmtNumber(Number(m.quantity))} {m.unit} de {m.lot_name}</span></div><small>{timeAgo(m.created_at)}</small>
@@ -565,7 +565,8 @@ function AiRecipesPanel({ lots, notify }: { lots: Lot[]; notify: (message: strin
     onSuccess: (res) => { if (res.error) notify(res.error); setOpen(0); },
     onError: () => notify("Não foi possível gerar receitas agora."),
   });
-  const recipes: AiRecipe[] = mutation.data?.recipes ?? [];
+  const past = useQuery({ queryKey: ["generated-recipes"], queryFn: async () => { const { data } = await supabase.from("generated_recipes").select("recipes").order("created_at", { ascending: false }).limit(1).maybeSingle(); return data?.recipes; } });
+  const recipes: AiRecipe[] = mutation.data?.recipes ?? (Array.isArray(past.data) ? past.data as unknown as AiRecipe[] : []);
   const priority = lots.filter((l) => l.status !== "Saudável").slice(0, 5);
   return (
     <section className="panel ai-recipes">
@@ -624,7 +625,7 @@ function VerifiedRecipes({ notify, accountType, lots }: { notify: (message: stri
       <AiRecipesPanel lots={lots} notify={notify} />
 
       {accountType === "business" && <section className="corporate-eligibility">
-        <div><span className="icon-box sage"><CheckCircle2 size={19} /></span><div><strong>Lotes elegíveis para sugestão</strong><small>Tomate, abobrinha e queijo passaram pelos filtros de validade e condição.</small></div></div>
+        <div><span className="icon-box sage"><CheckCircle2 size={19} /></span><div><strong>Lotes elegíveis para sugestão</strong><small>Use apenas lotes dentro da validade, íntegros e corretamente armazenados.</small></div></div>
         <span>Revisão humana obrigatória</span><button onClick={() => notify("Critérios: dentro da validade, embalagem íntegra, armazenamento adequado e aprovação do responsável técnico.")}>Ver critérios <ArrowRight size={14} /></button>
       </section>}
 
@@ -678,15 +679,11 @@ function VerifiedRecipes({ notify, accountType, lots }: { notify: (message: stri
 
 
 
-const partnerInstitutions = [
-  { name: "Banco de Alimentos Esperança", distance: "2,4 km", city: "São Paulo · SP", accepts: "Não perecíveis, hortifruti", verified: true },
-  { name: "Instituto Mesa Solidária", distance: "4,1 km", city: "São Paulo · SP", accepts: "Alimentos embalados e refeições", verified: true },
-  { name: "Cozinha Comunitária Sementes", distance: "6,8 km", city: "São Paulo · SP", accepts: "Hortifruti e grãos", verified: false },
-];
-
 function DonationsPage({ accountType, notify, donations, lots }: { accountType: AccountType; notify: (message: string) => void; donations: DonationRow[]; lots: Lot[] }) {
   const [step, setStep] = useState<"list" | "new" | "success">("list");
   const [filter, setFilter] = useState<"Todas" | "Em andamento" | "Recebidas">("Todas");
+  const institutionQuery = useQuery({ queryKey: ["institutions"], queryFn: async () => { const { data, error } = await supabase.from("institutions").select("name").order("name"); if (error) throw error; return data; } });
+  const partnerInstitutions = institutionQuery.data ?? [];
   const add = useAddDonation();
   const update = useUpdateDonation();
   if (step === "success") {
@@ -706,7 +703,8 @@ function DonationsPage({ accountType, notify, donations, lots }: { accountType: 
   const advance = (d: DonationRow) => {
     const idx = donationFlow.indexOf(d.status as (typeof donationFlow)[number]);
     if (idx < 0 || idx >= donationFlow.length - 1) { notify(`“${d.title}” já foi recebida.`); return; }
-    const next = donationFlow[idx + 1]!;
+    const next = donationFlow[idx + 1];
+    if (!next) return;
     update.mutate({ id: d.id, status: next }, { onSuccess: () => notify(`Status atualizado para “${next}”.`) });
   };
   return (
@@ -715,7 +713,7 @@ function DonationsPage({ accountType, notify, donations, lots }: { accountType: 
       {step === "new" ? <section className="donation-form-layout">
         <form className="panel donation-form" onSubmit={submit}>
           <div className="panel-head"><div><h2>Preparar doação</h2><p>Informe apenas alimentos dentro da validade e em boas condições.</p></div></div>
-          <div className="form-grid"><label className="wide">Alimento<span>*</span><input name="title" required list="donation-lots" placeholder="Ex.: 5 pacotes de arroz" /><datalist id="donation-lots">{lots.map(l => <option key={l.id} value={l.name} />)}</datalist></label><label>Quantidade<span>*</span><input name="quantity" required type="number" min="0.1" step="0.1" placeholder="0" /></label><label>Validade<span>*</span><input name="expiry" required type="date" /></label><label className="wide">Instituição<select name="institution">{partnerInstitutions.map(item => <option key={item.name}>{item.name}</option>)}</select></label><label className="wide">Condições e observações<span>*</span><textarea name="notes" required placeholder="Embalagem lacrada, condições de armazenamento..." /></label></div>
+          <div className="form-grid"><label className="wide">Alimento<span>*</span><input name="title" required list="donation-lots" placeholder="Ex.: 5 pacotes de arroz" /><datalist id="donation-lots">{lots.map(l => <option key={l.id} value={l.name} />)}</datalist></label><label>Quantidade<span>*</span><input name="quantity" required type="number" min="0.1" step="0.1" placeholder="0" /></label><label>Validade<span>*</span><input name="expiry" required type="date" /></label><label className="wide">Instituição<input name="institution" required list="institution-options" placeholder="Nome da instituição receptora" /><datalist id="institution-options">{partnerInstitutions.map(item => <option key={item.name} value={item.name} />)}</datalist></label><label className="wide">Condições e observações<span>*</span><textarea name="notes" required placeholder="Embalagem lacrada, condições de armazenamento..." /></label></div>
           <label className="safety-check"><input required type="checkbox" /><span>Confirmo que verifiquei validade, integridade da embalagem e condições de armazenamento.</span></label>
           <div className="modal-actions"><button type="button" className="btn btn-secondary" onClick={() => setStep("list")}>Cancelar</button><button type="submit" disabled={add.isPending} className="btn btn-primary">{add.isPending ? "Salvando..." : "Solicitar contato"} <ArrowRight size={16} /></button></div>
         </form>
@@ -732,33 +730,27 @@ function DonationsPage({ accountType, notify, donations, lots }: { accountType: 
   );
 }
 
-function InstitutionsPage({ notify, onNavigate }: { notify: (message: string) => void; onNavigate: (page: Page) => void }) {
+function InstitutionsPage({ notify }: { notify: (message: string) => void; onNavigate: (page: Page) => void }) {
+  const qc = useQueryClient();
   const [query, setQuery] = useState("");
+  const [adding, setAdding] = useState(false);
   const [details, setDetails] = useState<string | null>(null);
-  const [contacting, setContacting] = useState<string | null>(null);
-  const contact = useContactInstitution();
-  const [distance, setDistance] = useState(10);
-  const [verifiedOnly, setVerifiedOnly] = useState(false);
-  const results = partnerInstitutions.filter(item => {
-    const matchesQuery = item.name.toLowerCase().includes(query.toLowerCase()) || item.accepts.toLowerCase().includes(query.toLowerCase());
-    const itemDistance = Number(item.distance.replace(",", ".").replace(" km", ""));
-    return matchesQuery && itemDistance <= distance && (!verifiedOnly || item.verified);
-  });
-  return (
-    <>
-      <section className="hero-row page-hero"><div><p className="eyebrow">PARCEIROS DE IMPACTO</p><h1>Instituições e ONGs</h1><p className="hero-copy">Encontre organizações receptoras e consulte critérios antes de destinar alimentos.</p></div></section>
-      <section className="institution-search"><label className="search-box"><Search size={18} /><input value={query} onChange={event => setQuery(event.target.value)} placeholder="Buscar instituição ou alimento aceito..." /></label><button className="btn btn-secondary" onClick={() => { const next = distance === 10 ? 25 : distance === 25 ? 100 : 10; setDistance(next); notify(next === 100 ? "Exibindo instituições de qualquer distância." : `Raio alterado para ${next} km.`); }}><MapPin size={17} /> {distance === 100 ? "Qualquer distância" : `Até ${distance} km`}</button><button className={`btn btn-secondary ${verifiedOnly ? "filter-active" : ""}`} onClick={() => { setVerifiedOnly(!verifiedOnly); notify(!verifiedOnly ? "Filtro: somente instituições verificadas." : "Filtro de verificação removido."); }}><SlidersHorizontal size={17} /> {verifiedOnly ? "Verificadas" : "Filtros"}</button></section>
-      <section className="institution-grid">{results.map(item => <article className="panel institution-card" key={item.name}><div className="institution-top"><span className="ngo-logo"><Landmark size={23} /></span>{item.verified && <span className="verified"><BadgeCheck size={13} /> Parceira verificada</span>}</div><h2>{item.name}</h2><p><MapPin size={14} /> {item.city} · {item.distance}</p><div><small>RECEBE</small><strong>{item.accepts}</strong></div>{details === item.name && <div className="institution-details"><p><b>Horário:</b> seg. a sex., 8h às 17h</p><p><b>Recebe:</b> {item.accepts}</p><p><b>Situação:</b> {item.verified ? "Parceira verificada pela AlimentIA" : "Cadastro em verificação"}</p><button className="text-btn" onClick={() => onNavigate("Doações")}>Doar para esta instituição <ArrowRight size={14} /></button></div>}
-        {contacting === item.name && <form className="institution-contact" onSubmit={(e) => { e.preventDefault(); const msg = String(new FormData(e.currentTarget).get("msg") || ""); contact.mutate({ institution: item.name, message: msg }, { onSuccess: () => { setContacting(null); notify(`Mensagem enviada para ${item.name}.`); }, onError: () => notify("Não foi possível enviar agora.") }); }}><textarea name="msg" required maxLength={1000} placeholder="Conte o que você deseja doar e quando pode entregar." /><button className="btn btn-primary btn-small" disabled={contact.isPending} type="submit">Enviar mensagem</button></form>}
-        <div className="institution-actions"><button className="btn btn-secondary" onClick={() => setDetails(details === item.name ? null : item.name)}>{details === item.name ? "Ocultar detalhes" : "Ver detalhes"}</button><button className="btn btn-primary" onClick={() => setContacting(contacting === item.name ? null : item.name)}>Entrar em contato</button></div></article>)}</section>
-      {!results.length && <div className="panel empty-state"><Search size={28} /><strong>Nenhuma instituição encontrada</strong><span>Amplie o raio ou remova filtros para ver mais resultados.</span></div>}
-      <div className="methodology panel"><CircleHelp size={18} /><div><strong>Validação necessária</strong><p>Cadastro na plataforma não substitui qualificação sanitária, jurídica, fiscal ou documental da instituição receptora.</p></div></div>
-    </>
-  );
+  const institutions = useQuery({ queryKey: ["institutions"], queryFn: async () => { const { data, error } = await supabase.from("institutions").select("*").order("name"); if (error) throw error; return data; } });
+  const add = useMutation({ mutationFn: async (f: FormData) => { const { error } = await supabase.from("institutions").insert({ name: String(f.get("name")), city: String(f.get("city") || ""), accepts: String(f.get("accepts") || ""), email: String(f.get("email") || ""), phone: String(f.get("phone") || ""), notes: String(f.get("notes") || "") }); if (error) throw error; }, onSuccess: () => { qc.invalidateQueries({ queryKey: ["institutions"] }); setAdding(false); notify("Instituição cadastrada."); } });
+  const results = (institutions.data ?? []).filter(i => `${i.name} ${i.city} ${i.accepts}`.toLowerCase().includes(query.toLowerCase()));
+  return <><section className="hero-row page-hero"><div><p className="eyebrow">PARCEIROS DE IMPACTO</p><h1>Instituições e ONGs</h1><p className="hero-copy">Seu cadastro de organizações receptoras e contatos.</p></div><button className="btn btn-primary" onClick={() => setAdding(!adding)}><Plus size={17} /> Cadastrar instituição</button></section>
+  {adding && <form className="panel settings-card" onSubmit={e => { e.preventDefault(); add.mutate(new FormData(e.currentTarget)); }}><div className="form-grid"><label>Nome<input name="name" required /></label><label>Cidade<input name="city" /></label><label>E-mail<input type="email" name="email" /></label><label>Telefone<input name="phone" /></label><label className="wide">Alimentos aceitos<input name="accepts" /></label><label className="wide">Observações<textarea name="notes" /></label></div><div className="modal-actions"><button className="btn btn-secondary" type="button" onClick={() => setAdding(false)}>Cancelar</button><button className="btn btn-primary" disabled={add.isPending}>Salvar instituição</button></div></form>}
+  <section className="institution-search"><label className="search-box"><Search size={18} /><input value={query} onChange={e => setQuery(e.target.value)} placeholder="Buscar instituição ou alimento aceito..." /></label></section>
+  <section className="institution-grid">{results.map(i => <article className="panel institution-card" key={i.id}><div className="institution-top"><span className="ngo-logo"><Landmark size={23} /></span><span className="verified">Cadastro próprio</span></div><h2>{i.name}</h2><p><MapPin size={14} /> {i.city || "Cidade não informada"}</p><div><small>RECEBE</small><strong>{i.accepts || "Consulte a instituição"}</strong></div>{details === i.id && <div className="institution-details"><p>{i.email || "Sem e-mail cadastrado"}</p><p>{i.phone || "Sem telefone cadastrado"}</p><p>{i.notes}</p></div>}<div className="institution-actions"><button className="btn btn-secondary" onClick={() => setDetails(details === i.id ? null : i.id)}>Ver detalhes</button>{i.email ? <a className="btn btn-primary" href={`mailto:${i.email}?subject=Doação%20de%20alimentos`}>Entrar em contato</a> : <button className="btn btn-secondary" onClick={() => { setDetails(i.id); notify(i.phone ? `Telefone: ${i.phone}` : "Cadastre os dados de contato da instituição."); }}>Contato</button>}</div></article>)}</section>
+  {!results.length && <div className="panel empty-state"><Landmark size={28} /><strong>Nenhuma instituição cadastrada</strong><span>Adicione organizações que você conhece para organizar suas doações.</span></div>}
+  <div className="methodology panel"><CircleHelp size={18} /><div><strong>Validação necessária</strong><p>O cadastro não substitui a qualificação sanitária, jurídica ou fiscal da instituição.</p></div></div></>;
 }
 
 function TaxBenefitsPage({ notify }: { notify: (message: string) => void }) {
   const [tab, setTab] = useState<"triagem" | "pratica" | "passos" | "documentos" | "fontes">("triagem");
+  const tax = useQuery({ queryKey: ["tax-settings"], queryFn: async () => { const { data } = await supabase.from("tax_settings").select("*").maybeSingle(); return data; } });
+  useEffect(() => { if (!tax.data) return; setRegime(tax.data.regime); setRecipient(tax.data.recipient); setUf(tax.data.uf); setOperatingProfit(Number(tax.data.operating_profit)); setDonationValue(Number(tax.data.donation_value)); setCheckedDocs(new Set(Array.isArray(tax.data.checked_docs) ? tax.data.checked_docs.filter((n): n is number => typeof n === "number") : [])); }, [tax.data]);
+  const saveTax = useMutation({ mutationFn: async () => { const { data } = await supabase.auth.getUser(); if (!data.user) return; const { error } = await supabase.from("tax_settings").upsert({ user_id: data.user.id, regime, recipient, uf, operating_profit: operatingProfit, donation_value: donationValue, checked_docs: [...checkedDocs] }); if(error) throw error; }, onSuccess: () => notify("Triagem salva."), onError: () => notify("Não foi possível salvar a triagem.") });
   const [regime, setRegime] = useState("Não informado");
   const [recipient, setRecipient] = useState("Não verificado");
   const [uf, setUf] = useState("SP");
@@ -832,7 +824,8 @@ function TaxBenefitsPage({ notify }: { notify: (message: string) => void }) {
         <div><span className="verified-source"><BadgeCheck size={14} /> BASE NORMATIVA RASTREÁVEL</span><h1>Doação com responsabilidade<br />fiscal e documental.</h1><p>Um roteiro de triagem baseado em normas e manuais oficiais. A AlimentIA organiza evidências; contador, jurídico e responsável técnico validam a operação.</p></div>
         <div className="fiscal-hero-fact"><Scale size={25} /><small>REGRA FEDERAL VIGENTE</small><strong>Até 2%</strong><p>do lucro operacional, somente nas hipóteses e condições do art. 13, §2º, III, da Lei nº 9.249/1995.</p></div>
       </section>
-      <section className="veto-warning"><AlertCircle size={19} /><div><strong>Atenção ao “limite de 5%”</strong><p>A elevação específica para doações de alimentos constava do art. 18 do projeto, mas foi vetada. Não trate 5% como benefício vigente enquanto o veto não for superado e a norma não for atualizada.</p></div><button onClick={() => window.open(sources[2]!.url, "_blank", "noopener,noreferrer")}>Ver veto oficial <ExternalLink size={13} /></button></section>
+      <div className="settings-save"><button className="btn btn-secondary" disabled={saveTax.isPending} onClick={() => saveTax.mutate()}><Check size={16} /> Salvar triagem</button></div>
+      <section className="veto-warning"><AlertCircle size={19} /><div><strong>Atenção ao “limite de 5%”</strong><p>A elevação específica para doações de alimentos constava do art. 18 do projeto, mas foi vetada. Não trate 5% como benefício vigente enquanto o veto não for superado e a norma não for atualizada.</p></div><button onClick={() => window.open(sources[2]?.url ?? "", "_blank", "noopener,noreferrer")}>Ver veto oficial <ExternalLink size={13} /></button></section>
 
       <div className="fiscal-tabs" role="tablist" aria-label="Seções de benefícios fiscais">
         {([["triagem","Triagem inicial"],["pratica","Como funciona"],["passos","Passo a passo"],["documentos","Documentos"],["fontes","Fontes oficiais"]] as const).map(([value,label]) => <button className={tab === value ? "active" : ""} onClick={() => setTab(value)} key={value}>{label}</button>)}
@@ -941,7 +934,7 @@ function PersonalImpact({ movements, donations, profile }: Shared) {
 function AnalyticsPage({ notify, movements, lots }: Shared) {
   const periods = [{ label: "Últimos 30 dias", days: 30 }, { label: "Últimos 90 dias", days: 90 }, { label: "Últimos 365 dias", days: 365 }];
   const [period, setPeriod] = useState(0);
-  const days = periods[period]!.days;
+  const days = periods[period]?.days ?? 30;
   const loss = sumWhere(movements, ["Perda"], days);
   const lossValue = sumWhere(movements, ["Perda"], days, "value");
   const out = sumWhere(movements, ["Consumo", "Doação", "Perda"], days);
@@ -967,7 +960,7 @@ function AnalyticsPage({ notify, movements, lots }: Shared) {
   };
   return (
     <>
-      <section className="hero-row page-hero"><div><p className="eyebrow">DESEMPENHO</p><h1>Análises e impacto</h1><p className="hero-copy">Indicadores calculados a partir das suas movimentações.</p></div><div className="hero-actions"><button className="btn btn-secondary" onClick={exportCsv}><Download size={17} /> Exportar</button><button className="btn btn-secondary" onClick={() => { const next = (period + 1) % periods.length; setPeriod(next); notify(`Período alterado para ${periods[next]!.label}.`); }}><CalendarDays size={17} /> {periods[period]!.label} <ChevronDown size={14} /></button></div></section>
+      <section className="hero-row page-hero"><div><p className="eyebrow">DESEMPENHO</p><h1>Análises e impacto</h1><p className="hero-copy">Indicadores calculados a partir das suas movimentações.</p></div><div className="hero-actions"><button className="btn btn-secondary" onClick={exportCsv}><Download size={17} /> Exportar</button><button className="btn btn-secondary" onClick={() => { const next = (period + 1) % periods.length; setPeriod(next); notify(`Período alterado para ${periods[next]?.label ?? ""}.`); }}><CalendarDays size={17} /> {periods[period]?.label} <ChevronDown size={14} /></button></div></section>
       <section className="metric-grid"><article className="metric-card"><p>Taxa de descarte</p><strong>{fmtNumber(rate)}%</strong><small>das saídas registradas</small></article><article className="metric-card"><p>Perda registrada</p><strong>{fmtNumber(loss)} un/kg</strong><small>{fmtMoney(lossValue)} em custo cadastrado</small></article><article className="metric-card"><p>Valor preservado</p><strong>{fmtMoney(saved)}</strong><small>consumo e doações</small></article><article className="metric-card"><p>Cobertura de custo</p><strong>{fmtNumber(withCost)}%</strong><small>lotes com custo informado</small></article></section>
       <section className="analytics-grid">
         <article className="panel main-analytics"><div className="panel-head"><div><h2>Evolução de perdas</h2><p>Quantidade descartada por semana</p></div></div><div className="line-chart"><div className="y-labels"><span>{fmtNumber(maxW)}</span><span>{fmtNumber(maxW * 0.66)}</span><span>{fmtNumber(maxW * 0.33)}</span><span>0</span></div><svg viewBox="0 0 700 230" preserveAspectRatio="none"><defs><linearGradient id="area" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="var(--green)" stopOpacity=".22" /><stop offset="100%" stopColor="var(--green)" stopOpacity="0" /></linearGradient></defs><path className="area" d={`${line} L700,230 L0,230Z`} /><path className="line draw" d={line} /><g>{pts.map(([x,y]) => <circle key={x} cx={x} cy={y} r="5" />)}</g></svg><div className="x-labels"><span>S1</span><span>S2</span><span>S3</span><span>S4</span><span>S5</span><span>S6</span></div></div></article>
@@ -1013,7 +1006,7 @@ function SettingsPage({ profile, notify, theme, onToggleTheme, onSignOut }: Shar
       critical_days: critical,
       warning_days: warning,
       monthly_goal: Math.max(1, Number(f.get("monthly_goal")) || 25),
-      email_notifications: f.get("email_notifications") === "on",
+
     }, { onSuccess: () => notify("Configurações salvas."), onError: () => notify("Não foi possível salvar agora.") });
   };
   return (
@@ -1025,7 +1018,7 @@ function SettingsPage({ profile, notify, theme, onToggleTheme, onSignOut }: Shar
         </section>
         <section className="panel settings-card"><div className="panel-head"><div><h2><Bell size={18} /> Alertas e metas</h2><p>Defina quando um alimento entra em atenção.</p></div></div>
           <div className="form-grid"><label>Crítico até (dias)<input name="critical_days" type="number" min={0} max={30} defaultValue={profile.critical_days} /></label><label>Atenção até (dias)<input name="warning_days" type="number" min={1} max={60} defaultValue={profile.warning_days} /></label><label className="wide">Meta mensal de itens aproveitados<input name="monthly_goal" type="number" min={1} max={10000} defaultValue={profile.monthly_goal} /></label></div>
-          <label className="safety-check"><input name="email_notifications" type="checkbox" defaultChecked={profile.email_notifications} /><span>Quero receber lembretes por e-mail quando algo estiver perto de vencer.</span></label>
+          <p className="form-note">Os alertas aparecem na plataforma conforme a validade de cada alimento.</p>
         </section>
         <section className="panel settings-card"><div className="panel-head"><div><h2><Settings size={18} /> Aparência e conta</h2><p>Tema e sessão</p></div></div>
           <div className="settings-actions"><button type="button" className="btn btn-secondary" onClick={onToggleTheme}>{theme === "dark" ? <Sun size={16} /> : <Moon size={16} />} Tema {theme === "dark" ? "claro" : "escuro"}</button><button type="button" className="btn btn-secondary" onClick={onSignOut}><LogOut size={16} /> Sair da conta</button></div>
