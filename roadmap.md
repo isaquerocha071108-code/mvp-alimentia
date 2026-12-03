@@ -1,4 +1,7 @@
 # AlimentIA MVP
+- [x] Alinhar todos os asteriscos aos nomes dos campos e verificar formulários no celular e computador
+- [x] Ampliar carga de demonstração para estoque, histórico, doações, instituições, receitas e dados fiscais; verificar contas existentes, novas e reaplicação sem duplicatas
+- [x] Aprimorar organização e controles do menu de configurações; verificar abas, salvar/recarregar, cancelar e temas no celular e computador
 - [x] Refinar estética e fluidez com animações expressivas; verificar telas no celular e computador com conta temporária
 - [x] Acrescentar animações contínuas elegantes com respeito à redução de movimento
 - [x] Melhorar geração de receitas IA, validação e reaproveitamento de resultados

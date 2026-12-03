@@ -46,4 +46,6 @@ use the editor.
 - Reporting retrieves movement pages without silently truncating totals, paginates rendered history, and quotes CSV fields with spreadsheet formula protection.
 - Donation expiry is validated on creation and status/expiry edits in the database; old records remain readable, but expired donations cannot advance to distribution.
 - Static Globo references are intentionally public editorial metadata, not private account content; only user inventory, donations, preferences, favorites and generated recipes require owner access.
-- New accounts are seeded with demo data by a profile insert trigger (seed_demo_data, idempotent) so presentations start populated.
+- New accounts use the profile insert trigger and idempotent seed_presentation_data through seed_demo_data; demo stock is inserted with matching intake and debit history in one transaction so new sample balances reconcile.
+- Keep settings in the focused SettingsPage component with mounted tab panels so switching tabs preserves all form values when saving.
+- Mark seeded recipe requests as demo:presentation:v2 and label them as demonstration, never as actual AI output, to keep sample content separate from paid generation and reuse.

@@ -7,8 +7,9 @@ import { useTheme } from "@/hooks/use-theme";
 import { generateAiRecipes, type AiRecipe } from "@/lib/ai-recipes.functions";
 import { InstitutionFinder } from "@/components/InstitutionFinder";
 import { GloboCatalog } from "@/components/GloboCatalog";
+import SettingsPage from "@/components/SettingsPage";
 import { csvCell } from "@/lib/reporting";
-import { brazilDate } from "@/lib/recipe-rules";
+import { brazilDate, isDemonstrationRecipe } from "@/lib/recipe-rules";
 import { supportsUnitCost } from "@/lib/account-access";
 import {
   type DonationRow, type Lot, type MovementRow, type ProfileRow, type Status,
@@ -574,12 +575,13 @@ function AiRecipesPanel({ lots, notify }: { lots: Lot[]; notify: (message: strin
     onSuccess: (res) => { if (res.error) notify(res.error); else if (res.reused) notify("Receitas salvas reaproveitadas, sem nova geração de IA."); setOpen(0); },
     onError: () => notify("Não foi possível gerar receitas agora."),
   });
-  const past = useQuery({ queryKey: ["generated-recipes"], queryFn: async () => { const { data } = await supabase.from("generated_recipes").select("recipes").order("created_at", { ascending: false }).limit(1).maybeSingle(); return data?.recipes; } });
-  const recipes: AiRecipe[] = mutation.data?.recipes ?? (Array.isArray(past.data) ? past.data as unknown as AiRecipe[] : []);
-  const priority = lots.filter((l) => l.status !== "Saudável").slice(0, 5);
+  const past = useQuery({ queryKey: ["generated-recipes"], queryFn: async () => { const { data } = await supabase.from("generated_recipes").select("recipes,request_key").order("created_at", { ascending: false }).limit(1).maybeSingle(); return data; } });
+  const recipes: AiRecipe[] = mutation.data?.recipes ?? (Array.isArray(past.data?.recipes) ? past.data.recipes as unknown as AiRecipe[] : []);
+  const demoRecipes = !mutation.data?.recipes?.length && isDemonstrationRecipe(past.data?.request_key);
+  const priority = lots.filter((l) => l.status !== "Saudável" && l.days >= 0 && l.quantity > 0).slice(0, 5);
   return (
     <section className="panel ai-recipes">
-      <div className="panel-head"><div><span className="ai-label"><Sparkles size={14} /> GERADO POR IA COM SEUS ALIMENTOS</span><h2>Receitas sob medida</h2><p>{priority.length ? `Priorizando: ${priority.map((l) => l.name).join(", ")}` : "A IA usa os alimentos cadastrados, priorizando os que vencem primeiro."}</p></div></div>
+      <div className="panel-head"><div><span className="ai-label"><Sparkles size={14} /> {demoRecipes ? "EXEMPLOS DE DEMONSTRAÇÃO" : "GERADO POR IA COM SEUS ALIMENTOS"}</span><h2>Receitas sob medida</h2><p>{priority.length ? `Priorizando: ${priority.map((l) => l.name).join(", ")}` : "A IA usa os alimentos cadastrados, priorizando os que vencem primeiro."}</p></div></div>
       <div className="ai-options">
         <label>Porções<input aria-label="Porções da receita" type="number" min={1} max={30} value={servings} onChange={e => setServings(Number(e.target.value))} disabled={mutation.isPending} /></label>
         <label>Tempo máximo<select aria-label="Tempo máximo da receita" value={maxMinutes} disabled={mutation.isPending} onChange={e => { const minutes = Number(e.target.value); if (minutes === 15 || minutes === 30 || minutes === 60 || minutes === 120) setMaxMinutes(minutes); }}>{[15,30,60,120].map(m => <option key={m} value={m}>{m} min</option>)}</select></label>
@@ -594,7 +596,7 @@ function AiRecipesPanel({ lots, notify }: { lots: Lot[]; notify: (message: strin
         <button className="ai-recipe-head" onClick={() => setOpen(open === i ? null : i)}><span className="icon-box lemon"><ChefHat size={18} /></span><div><strong>{r.name}</strong><small>{r.time} · {r.servings}</small></div><ChevronDown size={18} /></button>
         {open === i && <div className="ai-recipe-body"><p>{r.description}</p><div className="ingredient-preview"><small>APROVEITA</small><div>{r.uses.map((u) => <span key={u}>{u}</span>)}</div></div>{r.ingredients && <ul className="ai-ingredient-list">{r.ingredients.map((ingredient, j) => <li key={j}><span>{ingredient.quantity} · {ingredient.name}</span><small>{ingredient.available ? "No estoque" : "A providenciar"}</small></li>)}</ul>}{!!r.missing?.length && <p className="ai-missing"><Package size={16} /> A providenciar: {r.missing.join(", ")}</p>}<ol>{r.steps.map((st, k) => <li key={k}>{st}</li>)}</ol>{r.tip && <p className="ai-tip"><Lightbulb size={15} /> {r.tip}</p>}{r.safety && <p className="ai-safety"><TriangleAlert size={16} /> {r.safety}</p>}</div>}
       </article>)}</div>}
-      <small className="disclaimer">Sugestões geradas por IA. Confira sempre a validade e as condições dos alimentos.</small>
+      <small className="disclaimer">{demoRecipes ? "Receitas de demonstração, sem geração de IA. Confira a validade e as condições dos alimentos." : "Sugestões geradas por IA. Confira sempre a validade e as condições dos alimentos."}</small>
     </section>
   );
 }
@@ -736,7 +738,7 @@ function DonationsPage({ accountType, notify, donations, lots, selectedInstituti
       {step === "new" ? <section className="donation-form-layout">
         <form className="panel donation-form" onSubmit={submit}>
           <div className="panel-head"><div><h2>Preparar doação</h2><p>Informe apenas alimentos dentro da validade e em boas condições.</p></div></div>
-          <div className="form-grid"><label className="wide">Alimento<span>*</span><input name="title" required list="donation-lots" placeholder="Ex.: 5 pacotes de arroz" /><datalist id="donation-lots">{lots.map(l => <option key={l.id} value={l.name} />)}</datalist></label><label>Quantidade<span>*</span><input name="quantity" required type="number" min="0.1" step="0.1" placeholder="0" /></label><label>Validade<span>*</span><input name="expiry" required type="date" /></label><label className="wide">Instituição<input name="institution" defaultValue={selectedInstitution} required list="institution-options" placeholder="Nome da instituição receptora" /><datalist id="institution-options">{partnerInstitutions.map(item => <option key={item.name} value={item.name} />)}</datalist></label><label className="wide">Condições e observações<span>*</span><textarea name="notes" required placeholder="Embalagem lacrada, condições de armazenamento..." /></label></div>
+          <div className="form-grid"><label className="wide"><span className="field-label">Alimento<span className="required-mark" aria-hidden="true">*</span></span><input name="title" required list="donation-lots" placeholder="Ex.: 5 pacotes de arroz" /><datalist id="donation-lots">{lots.map(l => <option key={l.id} value={l.name} />)}</datalist></label><label><span className="field-label">Quantidade<span className="required-mark" aria-hidden="true">*</span></span><input name="quantity" required type="number" min="0.1" step="0.1" placeholder="0" /></label><label><span className="field-label">Validade<span className="required-mark" aria-hidden="true">*</span></span><input name="expiry" required type="date" /></label><label className="wide">Instituição<input name="institution" defaultValue={selectedInstitution} required list="institution-options" placeholder="Nome da instituição receptora" /><datalist id="institution-options">{partnerInstitutions.map(item => <option key={item.name} value={item.name} />)}</datalist></label><label className="wide"><span className="field-label">Condições e observações<span className="required-mark" aria-hidden="true">*</span></span><textarea name="notes" required placeholder="Embalagem lacrada, condições de armazenamento..." /></label></div>
           <label className="safety-check"><input required type="checkbox" /><span>Confirmo que verifiquei validade, integridade da embalagem e condições de armazenamento.</span></label>
           <div className="modal-actions"><button type="button" className="btn btn-secondary" onClick={() => setStep("list")}>Cancelar</button><button type="submit" disabled={add.isPending} className="btn btn-primary">{add.isPending ? "Salvando..." : "Registrar doação"} <ArrowRight size={16} /></button></div>
         </form>
@@ -1017,46 +1019,6 @@ function HistoryPage({ movements, donations }: Shared) {
   );
 }
 
-function SettingsPage({ profile, notify, theme, onToggleTheme, onSignOut }: Shared & { theme: string; onToggleTheme: () => void; onSignOut: () => void }) {
-  const update = useUpdateProfile();
-  const [email, setEmail] = useState("");
-  useEffect(() => { supabase.auth.getUser().then(({ data }) => setEmail(data.user?.email ?? "")); }, []);
-  const save = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    const f = new FormData(event.currentTarget);
-    const critical = Math.max(0, Math.min(30, Number(f.get("critical_days"))));
-    const warning = Math.max(critical + 1, Math.min(60, Number(f.get("warning_days"))));
-    update.mutate({
-      display_name: String(f.get("display_name") || "").trim(),
-      org_name: String(f.get("org_name") || "").trim(),
-      account_type: f.get("account_type") === "business" ? "business" : "personal",
-      postal_code: String(f.get("postal_code") || "").replace(/\D/g, ""),
-      critical_days: critical,
-      warning_days: warning,
-      monthly_goal: Math.max(1, Number(f.get("monthly_goal")) || 25),
-
-    }, { onSuccess: () => notify("Configurações salvas."), onError: () => notify("Não foi possível salvar agora.") });
-  };
-  return (
-    <>
-      <section className="hero-row page-hero"><div><p className="eyebrow">PREFERÊNCIAS</p><h1>Configurações</h1><p className="hero-copy">Personalize seu perfil, prazos de alerta e a forma de usar a AlimentIA.</p></div></section>
-      <form className="settings-grid" onSubmit={save} key={profile.updated_at}>
-        <section className="panel settings-card"><div className="panel-head"><div><h2><UserRound size={18} /> Perfil</h2><p>{email}</p></div></div>
-          <div className="form-grid"><label className="wide">Seu nome<input name="display_name" defaultValue={profile.display_name} maxLength={80} /></label><label className="wide">Nome da casa ou do estabelecimento<input name="org_name" defaultValue={profile.org_name} maxLength={80} placeholder="Ex.: Casa da Marina" /></label><label className="wide">CEP da residência ou estabelecimento<input name="postal_code" inputMode="numeric" autoComplete="postal-code" pattern="[0-9]{5}-?[0-9]{3}" maxLength={9} defaultValue={profile.postal_code} placeholder="00000-000" /></label><label className="wide">Tipo de conta<select name="account_type" defaultValue={profile.account_type}><option value="personal">Pessoa física · minha casa</option><option value="business">Corporativo · meu negócio</option></select></label></div>
-        </section>
-        <section className="panel settings-card"><div className="panel-head"><div><h2><Bell size={18} /> Alertas e metas</h2><p>Defina quando um alimento entra em atenção.</p></div></div>
-          <div className="form-grid"><label>Crítico até (dias)<input name="critical_days" type="number" min={0} max={30} defaultValue={profile.critical_days} /></label><label>Atenção até (dias)<input name="warning_days" type="number" min={1} max={60} defaultValue={profile.warning_days} /></label><label className="wide">Meta mensal de itens aproveitados<input name="monthly_goal" type="number" min={1} max={10000} defaultValue={profile.monthly_goal} /></label></div>
-          <p className="form-note">Os alertas aparecem na plataforma conforme a validade de cada alimento.</p>
-        </section>
-        <section className="panel settings-card"><div className="panel-head"><div><h2><Settings size={18} /> Aparência e conta</h2><p>Tema e sessão</p></div></div>
-          <div className="settings-actions"><button type="button" className="btn btn-secondary" onClick={onToggleTheme}>{theme === "dark" ? <Sun size={16} /> : <Moon size={16} />} Tema {theme === "dark" ? "claro" : "escuro"}</button><button type="button" className="btn btn-secondary" onClick={onSignOut}><LogOut size={16} /> Sair da conta</button></div>
-        </section>
-        <div className="settings-save"><button className="btn btn-primary" disabled={update.isPending} type="submit">{update.isPending ? "Salvando..." : "Salvar configurações"} <Check size={16} /></button></div>
-      </form>
-    </>
-  );
-}
-
 type AccountType = "personal" | "business";
 
 export default function App() {
@@ -1205,8 +1167,8 @@ export default function App() {
 
       {modal && <div className="modal-backdrop" onMouseDown={() => setModal(null)}><div className="modal" onMouseDown={e => e.stopPropagation()}>
         <div className="modal-head"><div><span className="icon-box sage">{modal === "lot" ? <Package size={20} /> : <ClipboardList size={20} />}</span><div><h2>{modal === "lot" ? (personal ? "Adicionar alimento" : "Cadastrar novo lote") : "Registrar movimentação"}</h2><p>{modal === "lot" ? (personal ? "Inclua o alimento para receber receitas e lembretes." : "Adicione os dados para iniciar o monitoramento.") : `${selectedLot?.name} · saldo ${fmtNumber(selectedLot?.quantity ?? 0)} ${selectedLot?.unit}`}</p></div></div><button aria-label="Fechar" onClick={() => setModal(null)}><X size={20} /></button></div>
-        {modal === "lot" ? <form onSubmit={addLot}><div className="form-grid"><label className="wide">{personal ? "Alimento" : "Produto"}<span>*</span><input name="product" required maxLength={80} placeholder="Ex.: Cenoura orgânica" /></label><label>Categoria<select name="category"><option>Hortifruti</option><option>Laticínios</option><option>Proteínas</option><option>Grãos</option><option>Padaria</option><option>Bebidas</option></select></label>{!personal && <label>Código do lote<input name="code" maxLength={20} placeholder="Gerado automaticamente" /></label>}<label>Quantidade<span>*</span><input name="quantity" required type="number" min="0.01" step="0.01" placeholder="0,00" /></label><label>Unidade<select name="unit"><option>kg</option><option>un</option><option>L</option><option>g</option></select></label><label>Validade<span>*</span><input name="expiry" required type="date" /></label><label>Onde está?<select name="location"><option>{personal ? "Geladeira" : "Câmara fria A"}</option><option>{personal ? "Freezer" : "Geladeira 02"}</option><option>{personal ? "Armário" : "Despensa A"}</option><option>{personal ? "Fruteira" : "Despensa B"}</option></select></label>{supportsUnitCost(accountType) && <label>Custo por unidade (R$)<input name="unit_cost" type="number" min="0" step="0.01" placeholder="0,00" /></label>}</div><div className="form-note"><AlertCircle size={16} /> A validade informada será usada para criar lembretes e priorizar receitas.</div><div className="modal-actions"><button type="button" className="btn btn-secondary" onClick={() => setModal(null)}>Cancelar</button><button className="btn btn-primary" disabled={addLotMutation.isPending} type="submit">{addLotMutation.isPending ? "Salvando..." : personal ? "Adicionar alimento" : "Salvar lote"} <ArrowRight size={16} /></button></div></form> :
-        <form onSubmit={registerMove}><div className="movement-types">{(["Consumo", "Perda", "Ajuste", "Doação"] as const).map((type, i) => <label key={type}><input type="radio" name="type" value={type} defaultChecked={i === 0} /><span>{type}</span></label>)}</div><div className="form-grid"><label>Quantidade<span>*</span><input name="quantity" required type="number" min="0.01" max={selectedLot?.quantity} step="0.01" placeholder="0,00" /></label><label>Unidade<input value={selectedLot?.unit || ""} disabled /></label><label className="wide">Motivo<span>*</span><select name="reason" required><option>{personal ? "Usei em uma receita" : "Uso na produção"}</option><option>Validade expirada</option><option>Avaria / condição inadequada</option><option>Correção de inventário</option><option>Destinado à doação</option></select></label><label className="wide">Observação<textarea name="note" maxLength={300} placeholder="Contexto opcional para auditoria" /></label></div><div className="modal-actions"><button type="button" className="btn btn-secondary" onClick={() => setModal(null)}>Cancelar</button><button className="btn btn-primary" disabled={moveMutation.isPending} type="submit">{moveMutation.isPending ? "Registrando..." : "Confirmar movimentação"}</button></div></form>}
+        {modal === "lot" ? <form onSubmit={addLot}><div className="form-grid"><label className="wide"><span className="field-label">{personal ? "Alimento" : "Produto"}<span className="required-mark" aria-hidden="true">*</span></span><input name="product" required maxLength={80} placeholder="Ex.: Cenoura orgânica" /></label><label>Categoria<select name="category"><option>Hortifruti</option><option>Laticínios</option><option>Proteínas</option><option>Grãos</option><option>Padaria</option><option>Bebidas</option></select></label>{!personal && <label>Código do lote<input name="code" maxLength={20} placeholder="Gerado automaticamente" /></label>}<label><span className="field-label">Quantidade<span className="required-mark" aria-hidden="true">*</span></span><input name="quantity" required type="number" min="0.01" step="0.01" placeholder="0,00" /></label><label>Unidade<select name="unit"><option>kg</option><option>un</option><option>L</option><option>g</option></select></label><label><span className="field-label">Validade<span className="required-mark" aria-hidden="true">*</span></span><input name="expiry" required type="date" /></label><label>Onde está?<select name="location"><option>{personal ? "Geladeira" : "Câmara fria A"}</option><option>{personal ? "Freezer" : "Geladeira 02"}</option><option>{personal ? "Armário" : "Despensa A"}</option><option>{personal ? "Fruteira" : "Despensa B"}</option></select></label>{supportsUnitCost(accountType) && <label>Custo por unidade (R$)<input name="unit_cost" type="number" min="0" step="0.01" placeholder="0,00" /></label>}</div><div className="form-note"><AlertCircle size={16} /> A validade informada será usada para criar lembretes e priorizar receitas.</div><div className="modal-actions"><button type="button" className="btn btn-secondary" onClick={() => setModal(null)}>Cancelar</button><button className="btn btn-primary" disabled={addLotMutation.isPending} type="submit">{addLotMutation.isPending ? "Salvando..." : personal ? "Adicionar alimento" : "Salvar lote"} <ArrowRight size={16} /></button></div></form> :
+        <form onSubmit={registerMove}><div className="movement-types">{(["Consumo", "Perda", "Ajuste", "Doação"] as const).map((type, i) => <label key={type}><input type="radio" name="type" value={type} defaultChecked={i === 0} /><span>{type}</span></label>)}</div><div className="form-grid"><label><span className="field-label">Quantidade<span className="required-mark" aria-hidden="true">*</span></span><input name="quantity" required type="number" min="0.01" max={selectedLot?.quantity} step="0.01" placeholder="0,00" /></label><label>Unidade<input value={selectedLot?.unit || ""} disabled /></label><label className="wide"><span className="field-label">Motivo<span className="required-mark" aria-hidden="true">*</span></span><select name="reason" required><option>{personal ? "Usei em uma receita" : "Uso na produção"}</option><option>Validade expirada</option><option>Avaria / condição inadequada</option><option>Correção de inventário</option><option>Destinado à doação</option></select></label><label className="wide">Observação<textarea name="note" maxLength={300} placeholder="Contexto opcional para auditoria" /></label></div><div className="modal-actions"><button type="button" className="btn btn-secondary" onClick={() => setModal(null)}>Cancelar</button><button className="btn btn-primary" disabled={moveMutation.isPending} type="submit">{moveMutation.isPending ? "Registrando..." : "Confirmar movimentação"}</button></div></form>}
       </div></div>}
       {toast && <div className="toast" role="status"><span><Check size={16} /></span>{toast}<button aria-label="Fechar aviso" onClick={() => setToast("")}><X size={15} /></button></div>}
     </div>

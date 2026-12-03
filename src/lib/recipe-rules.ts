@@ -1,5 +1,9 @@
 import { z } from "zod";
 
+export function isDemonstrationRecipe(requestKey: string | undefined): boolean {
+  return requestKey === "demo:presentation:v2";
+}
+
 export const recipeRequestSchema = z.object({
   focus: z.string().trim().max(200).default(""),
   servings: z.number().int().min(1).max(30).default(4),

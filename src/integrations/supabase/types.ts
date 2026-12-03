@@ -356,6 +356,7 @@ export type Database = {
         Returns: undefined
       }
       seed_demo_data: { Args: { p_user: string }; Returns: undefined }
+      seed_presentation_data: { Args: { p_user: string }; Returns: undefined }
     }
     Enums: {
       [_ in never]: never

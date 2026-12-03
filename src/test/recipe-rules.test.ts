@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { brazilDate, eligibleRecipeStock, recipeOutputSchema, recipeRequestSchema } from "@/lib/recipe-rules";
+import { brazilDate, eligibleRecipeStock, isDemonstrationRecipe, recipeOutputSchema, recipeRequestSchema } from "@/lib/recipe-rules";
 describe("safe recipe generation", () => {
+  it("keeps seeded demonstrations separate from real AI requests", () => {
+    expect(isDemonstrationRecipe("demo:presentation:v2")).toBe(true);
+    expect(isDemonstrationRecipe("2026-12-03:inventory-preferences-hash")).toBe(false);
+    expect(isDemonstrationRecipe(undefined)).toBe(false);
+  });
   it("excludes expired and exhausted stock", () => {
     expect(eligibleRecipeStock([{ quantity: 1, expiry_date: "2026-12-02" }, { quantity: 0, expiry_date: "2026-12-10" }, { quantity: 2, expiry_date: "2026-12-03" }], "2026-12-03")).toEqual([{ quantity: 2, expiry_date: "2026-12-03" }]);
   });
