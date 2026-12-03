@@ -5,7 +5,7 @@
 - [x] Disponibilizar acesso ao catálogo completo do Receitas Globo com busca e categorias oficiais
 - [x] Priorizar receitas da fonte e evitar geração de IA para navegação no catálogo
 - [x] Verificar busca, categorias e acesso pessoal e corporativo
-- [ ] Decidir dispensa do alerta sobre referências Globo públicas — depende da aprovação do usuário; não envolve dados pessoais
+- [x] Dispensar alerta sobre referências Globo públicas após aprovação; não envolve dados pessoais
 - [x] Ativar Cloud e criar dados privados por usuário
 - [x] Cadastro, login e recuperação de senha
 - [x] Alimentos e movimentações persistentes
