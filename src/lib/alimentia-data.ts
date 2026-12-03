@@ -3,6 +3,7 @@ import { supabase } from "@/integrations/supabase/client";
 import type { Database } from "@/integrations/supabase/types";
 import { parseAccountAccess, pendingAccountAccessKey } from "@/lib/account-access";
 import { collectPages } from "@/lib/reporting";
+import type { CompanyField } from "@/lib/company-profile";
 
 export type ProfileRow = Database["public"]["Tables"]["profiles"]["Row"];
 export type LotRow = Database["public"]["Tables"]["food_lots"]["Row"];
@@ -301,7 +302,7 @@ export function useContactInstitution() {
 export function useUpdateProfile() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async (patch: Partial<Pick<ProfileRow, "display_name" | "org_name" | "account_type" | "critical_days" | "warning_days" | "monthly_goal" | "email_notifications" | "postal_code">>) => {
+    mutationFn: async (patch: Partial<Pick<ProfileRow, CompanyField | "display_name" | "org_name" | "account_type" | "critical_days" | "warning_days" | "monthly_goal" | "email_notifications" | "postal_code">>) => {
       const id = await currentUserId();
       const { error } = await supabase.from("profiles").update({ ...patch, updated_at: new Date().toISOString() }).eq("id", id);
       if (error) throw error;

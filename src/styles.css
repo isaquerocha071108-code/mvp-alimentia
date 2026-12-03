@@ -914,6 +914,8 @@ body :is(h1, h2, h3, strong, .eyebrow) { letter-spacing: 0; }
 .preferences-tabs button { color: var(--ink-soft); min-height: 44px; height: auto; border-radius: 8px; font-size: 14px; padding: 10px 14px; white-space: normal; }
 .preferences-tabs button.active { background: var(--navigation-surface); color: var(--navigation-text); }
 .preferences-form { max-width: 950px; }
+.preferences-company-fields { border: 0; padding: 0; margin: 0 0 30px; min-width: 0; }
+.preferences-company-fields legend { width: 100%; font-size: 17px; font-weight: 700; color: var(--ink); padding: 0 0 16px; margin-bottom: 20px; border-bottom: 1px solid var(--line); }
 .settings-panel[hidden] { display: none; }
 .settings-panel { min-width: 0; padding-bottom: 24px; animation: fadeIn .25s ease; }
 .preferences-heading { display: flex; gap: 12px; align-items: flex-start; margin-bottom: 24px; }

@@ -1,4 +1,5 @@
 # AlimentIA MVP
+- [x] Ampliar configurações corporativas com identificação, contato e endereço da empresa; verificar salvamento, cancelamento e celular
 - [x] Alinhar todos os asteriscos aos nomes dos campos e verificar formulários no celular e computador
 - [x] Ampliar carga de demonstração para estoque, histórico, doações, instituições, receitas e dados fiscais; verificar contas existentes, novas e reaplicação sem duplicatas
 - [x] Aprimorar organização e controles do menu de configurações; verificar abas, salvar/recarregar, cancelar e temas no celular e computador

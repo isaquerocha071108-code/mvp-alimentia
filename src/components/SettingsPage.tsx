@@ -3,11 +3,13 @@ import { Bell, Building2, Check, CheckCircle2, Leaf, LockKeyhole, LogOut, Mail, 
 import { Button } from "@/components/ui/button";
 import { supabase } from "@/integrations/supabase/client";
 import { type ProfileRow, useUpdateProfile } from "@/lib/alimentia-data";
+import { companyFields, companyProfilePatch } from "@/lib/company-profile";
 
 type Props = { profile: ProfileRow; notify: (message: string) => void; theme: string; onToggleTheme: () => void; onSignOut: () => void };
-type Tab = "profile" | "alerts" | "appearance" | "security";
+type Tab = "profile" | "company" | "alerts" | "appearance" | "security";
 const tabs = [
   { id: "profile", label: "Meu perfil", icon: UserRound },
+  { id: "company", label: "Dados da empresa", icon: Building2 },
   { id: "alerts", label: "Alertas e metas", icon: Bell },
   { id: "appearance", label: "Aparência", icon: Sun },
   { id: "security", label: "Acesso e segurança", icon: LockKeyhole },
@@ -17,17 +19,19 @@ export default function SettingsPage({ profile, notify, theme, onToggleTheme, on
   const update = useUpdateProfile();
   const [email, setEmail] = useState("");
   const [tab, setTab] = useState<Tab>("profile");
+  const [accountType, setAccountType] = useState(profile.account_type);
   const [dirty, setDirty] = useState(false);
   const [resetting, setResetting] = useState(false);
   const [resetNotice, setResetNotice] = useState("");
   useEffect(() => { supabase.auth.getUser().then(({ data }) => setEmail(data.user?.email ?? "")); }, []);
-  useEffect(() => { setDirty(false); }, [profile.updated_at]);
+  useEffect(() => { setDirty(false); setAccountType(profile.account_type); }, [profile.updated_at, profile.account_type]);
   const save = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
     const critical = Math.max(0, Math.min(30, Number(form.get("critical_days"))));
     const warning = Math.max(critical + 1, Math.min(60, Number(form.get("warning_days"))));
     update.mutate({
+      ...companyProfilePatch(form, accountType),
       display_name: String(form.get("display_name") || "").trim(),
       org_name: String(form.get("org_name") || "").trim(),
       account_type: form.get("account_type") === "business" ? "business" : "personal",
@@ -51,11 +55,22 @@ export default function SettingsPage({ profile, notify, theme, onToggleTheme, on
   return <>
     <section className="hero-row page-hero"><div><p className="eyebrow">DO SEU JEITO</p><h1>Configurações</h1><p className="hero-copy">Seu perfil, sua rotina e suas preferências.</p></div></section>
     <div className="preferences-identity"><span className="preferences-avatar">{initials}</span><div><strong>{profile.display_name || "Minha conta"}</strong><span>{email}</span></div><span className="preferences-account">{profile.account_type === "business" ? <Building2 size={16} /> : <UserRound size={16} />}{profile.account_type === "business" ? "Corporativo" : "Pessoa física"}</span></div>
-    <div className="preferences-tabs" role="tablist" aria-label="Configurações">{tabs.map(item => <Button key={item.id} type="button" variant="ghost" role="tab" id={`settings-tab-${item.id}`} aria-selected={tab === item.id} aria-controls={`settings-panel-${item.id}`} onClick={() => setTab(item.id)} className={tab === item.id ? "active" : ""}><item.icon size={18} />{item.label}</Button>)}</div>
-    <form className="preferences-form" onSubmit={save} onChange={() => setDirty(true)} onReset={() => setDirty(false)} key={profile.updated_at}>
+    <div className="preferences-tabs" role="tablist" aria-label="Configurações">{tabs.filter(item => item.id !== "company" || accountType === "business").map(item => <Button key={item.id} type="button" variant="ghost" role="tab" id={`settings-tab-${item.id}`} aria-selected={tab === item.id} aria-controls={`settings-panel-${item.id}`} onClick={() => setTab(item.id)} className={tab === item.id ? "active" : ""}><item.icon size={18} />{item.label}</Button>)}</div>
+    <form className="preferences-form" onSubmit={save} onChange={() => setDirty(true)} onInvalidCapture={event => { const target = event.target; if (target instanceof HTMLInputElement) setTab(target.name.startsWith("company_") ? "company" : "profile"); }} onReset={() => { setDirty(false); setAccountType(profile.account_type); if (profile.account_type !== "business" && tab === "company") setTab("profile"); }} key={profile.updated_at}>
       <section className="settings-panel" hidden={tab !== "profile"} role="tabpanel" id="settings-panel-profile" aria-labelledby="settings-tab-profile">
         <div className="preferences-heading"><UserRound size={22} /><div><h2>Meu perfil</h2><p>Informações da sua casa ou estabelecimento.</p></div></div>
-        <div className="form-grid"><label>Seu nome<input name="display_name" autoComplete="name" defaultValue={profile.display_name} maxLength={80} /></label><label>Nome da casa ou estabelecimento<input name="org_name" defaultValue={profile.org_name} maxLength={80} placeholder="Ex.: Casa da Marina" /></label><label>CEP<input name="postal_code" inputMode="numeric" autoComplete="postal-code" pattern="[0-9]{5}-?[0-9]{3}" maxLength={9} defaultValue={profile.postal_code} placeholder="00000-000" /></label><label>Tipo de conta<select name="account_type" defaultValue={profile.account_type}><option value="personal">Pessoa física · minha casa</option><option value="business">Corporativo · meu negócio</option></select></label></div>
+        <div className="form-grid"><label>{accountType === "business" ? "Nome do responsável" : "Seu nome"}<input name="display_name" autoComplete="name" defaultValue={profile.display_name} maxLength={80} /></label><label>{accountType === "business" ? "Nome fantasia" : "Nome da casa ou estabelecimento"}<input name="org_name" defaultValue={profile.org_name} maxLength={80} placeholder={accountType === "business" ? "Ex.: Mercado Boa Mesa" : "Ex.: Casa da Marina"} /></label><label>{accountType === "business" ? "CEP da empresa" : "CEP"}<input name="postal_code" inputMode="numeric" autoComplete="postal-code" pattern="[0-9]{5}-?[0-9]{3}" maxLength={9} defaultValue={profile.postal_code} placeholder="00000-000" /></label><label>Tipo de conta<select name="account_type" value={accountType} onChange={event => setAccountType(event.target.value)}><option value="personal">Pessoa física · minha casa</option><option value="business">Corporativo · meu negócio</option></select></label></div>
+      </section>
+      <section className="settings-panel" hidden={tab !== "company" || accountType !== "business"} role="tabpanel" id="settings-panel-company" aria-labelledby="settings-tab-company">
+        <div className="preferences-heading"><Building2 size={22} /><div><h2>Dados da empresa</h2><p>Identificação, contato comercial e endereço do estabelecimento.</p></div></div>
+        <fieldset className="preferences-company-fields" disabled={accountType !== "business"}>
+          <legend>Identificação e contato</legend>
+          <div className="form-grid">{companyFields.slice(0, 5).map(field => <label key={field.name}>{field.label}<input {...field} defaultValue={profile[field.name]} title={field.name === "company_cnpj" ? "CNPJ com 14 caracteres, com ou sem pontuação. Os dois últimos devem ser números." : undefined} /></label>)}</div>
+        </fieldset>
+        <fieldset className="preferences-company-fields" disabled={accountType !== "business"}>
+          <legend>Endereço da empresa</legend>
+          <div className="form-grid">{companyFields.slice(5).map(field => <label key={field.name}>{field.label}<input {...field} defaultValue={profile[field.name]} /></label>)}</div>
+        </fieldset>
       </section>
       <section className="settings-panel" hidden={tab !== "alerts"} role="tabpanel" id="settings-panel-alerts" aria-labelledby="settings-tab-alerts">
         <div className="preferences-heading"><Bell size={22} /><div><h2>Alertas e metas</h2><p>Prazos para priorizar alimentos e acompanhar o aproveitamento.</p></div></div>

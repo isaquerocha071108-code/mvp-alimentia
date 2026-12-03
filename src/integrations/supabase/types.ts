@@ -238,6 +238,17 @@ export type Database = {
       profiles: {
         Row: {
           account_type: string
+          company_city: string
+          company_cnpj: string
+          company_complement: string
+          company_email: string
+          company_legal_name: string
+          company_neighborhood: string
+          company_number: string
+          company_phone: string
+          company_sector: string
+          company_state: string
+          company_street: string
           created_at: string
           critical_days: number
           display_name: string
@@ -256,6 +267,17 @@ export type Database = {
         ComputedFields: never
         Insert: {
           account_type?: string
+          company_city?: string
+          company_cnpj?: string
+          company_complement?: string
+          company_email?: string
+          company_legal_name?: string
+          company_neighborhood?: string
+          company_number?: string
+          company_phone?: string
+          company_sector?: string
+          company_state?: string
+          company_street?: string
           created_at?: string
           critical_days?: number
           display_name?: string
@@ -273,6 +295,17 @@ export type Database = {
         }
         Update: {
           account_type?: string
+          company_city?: string
+          company_cnpj?: string
+          company_complement?: string
+          company_email?: string
+          company_legal_name?: string
+          company_neighborhood?: string
+          company_number?: string
+          company_phone?: string
+          company_sector?: string
+          company_state?: string
+          company_street?: string
           created_at?: string
           critical_days?: number
           display_name?: string

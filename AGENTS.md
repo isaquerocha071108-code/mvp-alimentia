@@ -48,4 +48,5 @@ use the editor.
 - Static Globo references are intentionally public editorial metadata, not private account content; only user inventory, donations, preferences, favorites and generated recipes require owner access.
 - New accounts use the profile insert trigger and idempotent seed_presentation_data through seed_demo_data; demo stock is inserted with matching intake and debit history in one transaction so new sample balances reconcile.
 - Keep settings in the focused SettingsPage component with mounted tab panels so switching tabs preserves all form values when saving.
+- Store company details on the owner-scoped profile; company settings are shown for corporate accounts and omitted from personal saves so switching interfaces never erases business data.
 - Mark seeded recipe requests as demo:presentation:v2 and label them as demonstration, never as actual AI output, to keep sample content separate from paid generation and reuse.
