@@ -1,0 +1,8 @@
+[
+ {"capability":"code","source":"Figma Make React app (src/App.tsx)","outcome":"ported to TanStack route /","status":"migrated","next_action":"none"},
+ {"capability":"styles/assets","source":"src/index.css, logo, favicon","outcome":"merged into styles.css; logo via asset CDN","status":"migrated","next_action":"none"},
+ {"capability":"schema/records","source":"none - all data is hardcoded demo data in code","outcome":"no database needed","status":"not_applicable","next_action":"none"},
+ {"capability":"auth","source":"mock login screen (account type picker), no real accounts","outcome":"kept as prototype mock","status":"not_applicable","next_action":"optional: add real sign-in with Lovable Cloud"},
+ {"capability":"external providers/webhooks/schedules/secrets","source":"none detected (only Figma runtime vars)","outcome":"none","status":"not_applicable","next_action":"none"},
+ {"capability":"verification","source":"-","outcome":"login, demo access and dashboard navigation checked in browser","status":"verified","next_action":"none"}
+]

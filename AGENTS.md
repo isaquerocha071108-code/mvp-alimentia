@@ -28,3 +28,8 @@ use the editor.
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
+
+## AlimentIA
+- The app UI lives in src/components/AlimentiaApp.tsx (ported from a Figma Make prototype), rendered by the / route; why: keeps the prototype's single-screen state machine intact.
+- Prototype styles use plain CSS classes appended to src/styles.css with their own hex variables (--ink, --green...); why: faithful port, don't convert to shadcn tokens piecemeal.
+- All data (lots, recipes, institutions) is in-code demo data and login is a mock; why: the source had no backend.
