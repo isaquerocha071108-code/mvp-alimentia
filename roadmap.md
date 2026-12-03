@@ -19,3 +19,6 @@
 - [x] Verificar CEP salvo e rejeição de CEP inválido nos dois acessos; seleção encaminha à doação
 - [x] Oferecer escolha entre acesso corporativo e pessoa física na tela de login
 - [ ] Validar resultados reais do Google e seleção para doação na origem publicada autorizada — consultas Google indisponíveis no ambiente de verificação
+- [x] Dados de demonstração em toda conta nova
+- [x] Remover login com Lovable
+- [x] Revisar layout no celular

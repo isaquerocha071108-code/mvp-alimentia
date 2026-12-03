@@ -46,3 +46,4 @@ use the editor.
 - Reporting retrieves movement pages without silently truncating totals, paginates rendered history, and quotes CSV fields with spreadsheet formula protection.
 - Donation expiry is validated on creation and status/expiry edits in the database; old records remain readable, but expired donations cannot advance to distribution.
 - Static Globo references are intentionally public editorial metadata, not private account content; only user inventory, donations, preferences, favorites and generated recipes require owner access.
+- New accounts are seeded with demo data by a profile insert trigger (seed_demo_data, idempotent) so presentations start populated.
