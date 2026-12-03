@@ -99,6 +99,7 @@ export type Database = {
           created_at: string
           id: string
           recipes: NonNullable<Json>
+          request_key: string
           user_id: string
         }
         ComputedFields: never
@@ -106,12 +107,14 @@ export type Database = {
           created_at?: string
           id?: string
           recipes?: NonNullable<Json>
+          request_key?: string
           user_id?: string
         }
         Update: {
           created_at?: string
           id?: string
           recipes?: NonNullable<Json>
+          request_key?: string
           user_id?: string
         }
         Relationships: []

@@ -1,4 +1,11 @@
 # AlimentIA MVP
+- [x] Acrescentar animações contínuas elegantes com respeito à redução de movimento
+- [x] Melhorar geração de receitas IA, validação e reaproveitamento de resultados
+- [x] Revisar segurança e fluxos; corrigir cache entre contas, validade nas doações, relatórios incompletos e dependência vulnerável
+- [x] Disponibilizar acesso ao catálogo completo do Receitas Globo com busca e categorias oficiais
+- [x] Priorizar receitas da fonte e evitar geração de IA para navegação no catálogo
+- [x] Verificar busca, categorias e acesso pessoal e corporativo
+- [ ] Decidir dispensa do alerta sobre referências Globo públicas — depende da aprovação do usuário; não envolve dados pessoais
 - [x] Ativar Cloud e criar dados privados por usuário
 - [x] Cadastro, login e recuperação de senha
 - [x] Alimentos e movimentações persistentes

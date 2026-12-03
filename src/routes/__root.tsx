@@ -13,6 +13,7 @@ import { useEffect, type ReactNode } from "react";
 import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
 import { supabase } from "@/integrations/supabase/client";
+import { clearPrivateCache, shouldClearPrivateCache } from "@/lib/session-cache";
 
 function NotFoundComponent() {
   return (
@@ -124,8 +125,14 @@ function RootComponent() {
   const router = useRouter();
 
   useEffect(() => {
-    const { data } = supabase.auth.onAuthStateChange((event) => {
+    let lastUserId: string | null = null;
+    const { data } = supabase.auth.onAuthStateChange((event, session) => {
+      const nextUserId = session?.user.id ?? null;
+      if (shouldClearPrivateCache(event, lastUserId, nextUserId)) clearPrivateCache(queryClient);
+      const identityChanged = lastUserId !== nextUserId;
+      lastUserId = nextUserId;
       if (event !== "SIGNED_IN" && event !== "SIGNED_OUT" && event !== "USER_UPDATED") return;
+      if (event === "SIGNED_IN" && !identityChanged) return;
       router.invalidate();
       if (event !== "SIGNED_OUT") queryClient.invalidateQueries();
     });

@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import type { Database } from "@/integrations/supabase/types";
 import { parseAccountAccess, pendingAccountAccessKey } from "@/lib/account-access";
+import { collectPages } from "@/lib/reporting";
 
 export type ProfileRow = Database["public"]["Tables"]["profiles"]["Row"];
 export type LotRow = Database["public"]["Tables"]["food_lots"]["Row"];
@@ -138,9 +139,11 @@ export function useMovements() {
   return useQuery({
     queryKey: keys.movements,
     queryFn: async () => {
-      const { data, error } = await supabase.from("movements").select("*").order("created_at", { ascending: false }).limit(500);
-      if (error) throw error;
-      return data;
+      return collectPages(async (from, to) => {
+        const { data, error } = await supabase.from("movements").select("*").order("created_at", { ascending: false }).order("id", { ascending: false }).range(from, to);
+        if (error) throw error;
+        return data;
+      });
     },
   });
 }
@@ -255,6 +258,9 @@ export function useAddDonation() {
 }
 
 export const donationFlow = ["Aguardando contato", "Retirada agendada", "Recebida"] as const;
+export function donationCanAdvance(expiryDate: string | null, today: string) {
+  return expiryDate === null || expiryDate >= today;
+}
 
 export function useUpdateDonation() {
   const qc = useQueryClient();

@@ -22,6 +22,20 @@
       "when": 1796298642790,
       "tag": "0002_profile_postal_location",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796299519229,
+      "tag": "0003_recipe_request_reuse",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796299681971,
+      "tag": "0004_validate_donation_transitions",
+      "breakpoints": true
     }
   ]
 }

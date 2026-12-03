@@ -6,9 +6,12 @@ import { supabase } from "@/integrations/supabase/client";
 import { useTheme } from "@/hooks/use-theme";
 import { generateAiRecipes, type AiRecipe } from "@/lib/ai-recipes.functions";
 import { InstitutionFinder } from "@/components/InstitutionFinder";
+import { GloboCatalog } from "@/components/GloboCatalog";
+import { csvCell } from "@/lib/reporting";
+import { brazilDate } from "@/lib/recipe-rules";
 import {
   type DonationRow, type Lot, type MovementRow, type ProfileRow, type Status,
-  donationFlow, fmtMoney, fmtNumber, sumWhere, timeAgo, toLot, weeklyTotals,
+  donationCanAdvance, donationFlow, fmtMoney, fmtNumber, sumWhere, timeAgo, toLot, weeklyTotals,
   useAddDonation, useAddLot, useAddSampleLots, useContactInstitution, useDeleteLot, useDonations, useLots,
   useMovements, useProfile, useRegisterMove, useSavedRecipes, useToggleSaved, useUpdateDonation, useUpdateProfile,
 } from "@/lib/alimentia-data";
@@ -561,10 +564,13 @@ function AlertsPage({ onMove, lots, movements, profile, notify, onNavigate }: Sh
 function AiRecipesPanel({ lots, notify }: { lots: Lot[]; notify: (message: string) => void }) {
   const generate = useServerFn(generateAiRecipes);
   const [focus, setFocus] = useState("");
+  const [servings, setServings] = useState(4);
+  const [maxMinutes, setMaxMinutes] = useState<15 | 30 | 60 | 120>(30);
+  const [diet, setDiet] = useState<"none" | "vegetarian" | "vegan" | "no-lactose" | "no-gluten">("none");
   const [open, setOpen] = useState<number | null>(0);
   const mutation = useMutation({
-    mutationFn: (f: string) => generate({ data: { focus: f } }),
-    onSuccess: (res) => { if (res.error) notify(res.error); setOpen(0); },
+    mutationFn: (f: string) => generate({ data: { focus: f, servings, maxMinutes, diet } }),
+    onSuccess: (res) => { if (res.error) notify(res.error); else if (res.reused) notify("Receitas salvas reaproveitadas, sem nova geração de IA."); setOpen(0); },
     onError: () => notify("Não foi possível gerar receitas agora."),
   });
   const past = useQuery({ queryKey: ["generated-recipes"], queryFn: async () => { const { data } = await supabase.from("generated_recipes").select("recipes").order("created_at", { ascending: false }).limit(1).maybeSingle(); return data?.recipes; } });
@@ -573,14 +579,19 @@ function AiRecipesPanel({ lots, notify }: { lots: Lot[]; notify: (message: strin
   return (
     <section className="panel ai-recipes">
       <div className="panel-head"><div><span className="ai-label"><Sparkles size={14} /> GERADO POR IA COM SEUS ALIMENTOS</span><h2>Receitas sob medida</h2><p>{priority.length ? `Priorizando: ${priority.map((l) => l.name).join(", ")}` : "A IA usa os alimentos cadastrados, priorizando os que vencem primeiro."}</p></div></div>
-      <form className="ai-form" onSubmit={(e) => { e.preventDefault(); mutation.mutate(focus); }}>
+      <div className="ai-options">
+        <label>Porções<input aria-label="Porções da receita" type="number" min={1} max={30} value={servings} onChange={e => setServings(Number(e.target.value))} disabled={mutation.isPending} /></label>
+        <label>Tempo máximo<select aria-label="Tempo máximo da receita" value={maxMinutes} disabled={mutation.isPending} onChange={e => { const minutes = Number(e.target.value); if (minutes === 15 || minutes === 30 || minutes === 60 || minutes === 120) setMaxMinutes(minutes); }}>{[15,30,60,120].map(m => <option key={m} value={m}>{m} min</option>)}</select></label>
+        <label>Preferência alimentar<select aria-label="Preferência alimentar" value={diet} disabled={mutation.isPending} onChange={e => { const value = e.target.value; if (value === "none" || value === "vegetarian" || value === "vegan" || value === "no-lactose" || value === "no-gluten") setDiet(value); }}><option value="none">Sem restrições</option><option value="vegetarian">Vegetariana</option><option value="vegan">Vegana</option><option value="no-lactose">Sem lactose</option><option value="no-gluten">Sem glúten</option></select></label>
+      </div>
+      <form className="ai-form" onSubmit={(e) => { e.preventDefault(); if (!mutation.isPending && Number.isInteger(servings) && servings >= 1 && servings <= 30) mutation.mutate(focus); }}>
         <label className="search-box"><WandSparkles size={18} /><input value={focus} onChange={(e) => setFocus(e.target.value)} maxLength={200} placeholder="Opcional: vegetariano, rápido, para 4 pessoas..." /></label>
         <button className="btn btn-primary" disabled={mutation.isPending} type="submit">{mutation.isPending ? <><Loader2 size={17} className="spin" /> Criando receitas...</> : <><Sparkles size={17} /> Gerar receitas</>}</button>
       </form>
       {mutation.isPending && <div className="ai-skeletons">{[0, 1, 2].map((i) => <div key={i} className="skeleton" style={{ animationDelay: `${i * 120}ms` }} />)}</div>}
       {!!recipes.length && <div className="ai-recipe-list">{recipes.map((r, i) => <article key={r.name + i} className={`ai-recipe ${open === i ? "open" : ""}`} style={{ animationDelay: `${i * 90}ms` }}>
         <button className="ai-recipe-head" onClick={() => setOpen(open === i ? null : i)}><span className="icon-box lemon"><ChefHat size={18} /></span><div><strong>{r.name}</strong><small>{r.time} · {r.servings}</small></div><ChevronDown size={18} /></button>
-        {open === i && <div className="ai-recipe-body"><p>{r.description}</p><div className="ingredient-preview"><small>APROVEITA</small><div>{r.uses.map((u) => <span key={u}>{u}</span>)}</div></div><ol>{r.steps.map((st, k) => <li key={k}>{st}</li>)}</ol>{r.tip && <p className="ai-tip"><Lightbulb size={15} /> {r.tip}</p>}</div>}
+        {open === i && <div className="ai-recipe-body"><p>{r.description}</p><div className="ingredient-preview"><small>APROVEITA</small><div>{r.uses.map((u) => <span key={u}>{u}</span>)}</div></div>{r.ingredients && <ul className="ai-ingredient-list">{r.ingredients.map((ingredient, j) => <li key={j}><span>{ingredient.quantity} · {ingredient.name}</span><small>{ingredient.available ? "No estoque" : "A providenciar"}</small></li>)}</ul>}{!!r.missing?.length && <p className="ai-missing"><Package size={16} /> A providenciar: {r.missing.join(", ")}</p>}<ol>{r.steps.map((st, k) => <li key={k}>{st}</li>)}</ol>{r.tip && <p className="ai-tip"><Lightbulb size={15} /> {r.tip}</p>}{r.safety && <p className="ai-safety"><TriangleAlert size={16} /> {r.safety}</p>}</div>}
       </article>)}</div>}
       <small className="disclaimer">Sugestões geradas por IA. Confira sempre a validade e as condições dos alimentos.</small>
     </section>
@@ -588,6 +599,7 @@ function AiRecipesPanel({ lots, notify }: { lots: Lot[]; notify: (message: strin
 }
 
 function VerifiedRecipes({ notify, accountType, lots }: { notify: (message: string) => void; accountType: AccountType; lots: Lot[] }) {
+  const [view, setView] = useState<"globo" | "selection" | "ai">("globo");
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState("Todas");
   const [onlySaved, setOnlySaved] = useState(false);
@@ -608,6 +620,14 @@ function VerifiedRecipes({ notify, accountType, lots }: { notify: (message: stri
 
   return (
     <>
+      <div className="recipe-view-tabs" role="group" aria-label="Catálogo de receitas">
+        <button type="button" className={view === "globo" ? "active" : ""} aria-pressed={view === "globo"} onClick={() => setView("globo")}><BookOpen size={18} /> Receitas Globo</button>
+        <button type="button" className={view === "selection" ? "active" : ""} aria-pressed={view === "selection"} onClick={() => setView("selection")}><Bookmark size={18} /> Seleção AlimentIA</button>
+        <button type="button" className={view === "ai" ? "active" : ""} aria-pressed={view === "ai"} onClick={() => setView("ai")}><Sparkles size={18} /> Receitas IA</button>
+      </div>
+      {view === "globo" && <GloboCatalog />}
+      {view === "ai" && <><section className="hero-row page-hero"><div><h1>Receitas sob medida</h1></div></section><AiRecipesPanel lots={lots} notify={notify} /></>}
+      <div hidden={view !== "selection"}>
       <section className={`home-recipes-hero ${accountType === "business" ? "corporate-recipes-hero" : ""}`}>
         <div>
           <span className="verified-source"><CheckCircle2 size={14} /> CONTEÚDO PESQUISADO E COM FONTE</span>
@@ -623,8 +643,6 @@ function VerifiedRecipes({ notify, accountType, lots }: { notify: (message: stri
           <button onClick={() => setSelected(homeRecipes.find(item => item.id === (accountType === "personal" ? "torta-maca" : "arroz-forno")) || null)}>Conhecer receita <ArrowRight size={15} /></button>
         </div>
       </section>
-
-      <AiRecipesPanel lots={lots} notify={notify} />
 
       {accountType === "business" && <section className="corporate-eligibility">
         <div><span className="icon-box sage"><CheckCircle2 size={19} /></span><div><strong>Lotes elegíveis para sugestão</strong><small>Use apenas lotes dentro da validade, íntegros e corretamente armazenados.</small></div></div>
@@ -643,7 +661,7 @@ function VerifiedRecipes({ notify, accountType, lots }: { notify: (message: stri
       <section className="real-recipe-grid">
         {filtered.map(recipe => <article className="real-recipe-card" key={recipe.id}>
           <div className="real-recipe-image">
-            <img src={recipe.image} alt={recipe.name} onError={event => { event.currentTarget.src = recipeImage; }} />
+            <img src={recipe.image} alt={recipe.name} loading="lazy" decoding="async" onError={event => { event.currentTarget.src = recipeImage; }} />
             <span className="recipe-source-badge"><CheckCircle2 size={12} /> {recipe.source}</span>
             <button className={favorites.has(recipe.id) ? "saved" : ""} onClick={() => toggleFavorite(recipe.id)} aria-label={favorites.has(recipe.id) ? `Remover ${recipe.name} dos favoritos` : `Salvar ${recipe.name}`}><Bookmark size={17} fill={favorites.has(recipe.id) ? "currentColor" : "none"} /></button>
           </div>
@@ -675,6 +693,7 @@ function VerifiedRecipes({ notify, accountType, lots }: { notify: (message: stri
           <p className="external-notice">Você será direcionado ao site oficial Receitas Globo.</p>
         </div>
       </article></div>}
+      </div>
     </>
   );
 }
@@ -689,7 +708,7 @@ function DonationsPage({ accountType, notify, donations, lots, selectedInstituti
   const add = useAddDonation();
   const update = useUpdateDonation();
   if (step === "success") {
-    return <section className="donation-success"><span><Check size={28} /></span><p className="eyebrow">DOAÇÃO REGISTRADA</p><h1>Obrigado por compartilhar.</h1><p>Sua doação foi salva. Acompanhe cada etapa até o recebimento. A doação só deve seguir após avaliação das condições do alimento.</p><button className="btn btn-primary" onClick={() => setStep("list")}>Voltar às doações</button></section>;
+    return <section className="donation-success"><span><Check size={28} /></span><p className="eyebrow">DOAÇÃO REGISTRADA</p><h1>Obrigado por compartilhar.</h1><p>Sua doação foi salva. Entre em contato diretamente com a instituição para combinar o recebimento; nenhuma mensagem foi enviada pela plataforma. A doação só deve seguir após avaliação das condições do alimento.</p><button className="btn btn-primary" onClick={() => setStep("list")}>Voltar às doações</button></section>;
   }
   const done = donations.filter(d => d.status === "Recebida");
   const pending = donations.filter(d => d.status !== "Recebida" && d.status !== "Cancelada");
@@ -707,7 +726,8 @@ function DonationsPage({ accountType, notify, donations, lots, selectedInstituti
     if (idx < 0 || idx >= donationFlow.length - 1) { notify(`“${d.title}” já foi recebida.`); return; }
     const next = donationFlow[idx + 1];
     if (!next) return;
-    update.mutate({ id: d.id, status: next }, { onSuccess: () => notify(`Status atualizado para “${next}”.`) });
+    if (!donationCanAdvance(d.expiry_date, brazilDate())) { notify("Alimento vencido: não é possível avançar a doação."); return; }
+    update.mutate({ id: d.id, status: next }, { onSuccess: () => notify(`Status atualizado para “${next}”.`), onError: () => notify("Não foi possível avançar. Confira a validade e as condições da doação.") });
   };
   return (
     <>
@@ -717,7 +737,7 @@ function DonationsPage({ accountType, notify, donations, lots, selectedInstituti
           <div className="panel-head"><div><h2>Preparar doação</h2><p>Informe apenas alimentos dentro da validade e em boas condições.</p></div></div>
           <div className="form-grid"><label className="wide">Alimento<span>*</span><input name="title" required list="donation-lots" placeholder="Ex.: 5 pacotes de arroz" /><datalist id="donation-lots">{lots.map(l => <option key={l.id} value={l.name} />)}</datalist></label><label>Quantidade<span>*</span><input name="quantity" required type="number" min="0.1" step="0.1" placeholder="0" /></label><label>Validade<span>*</span><input name="expiry" required type="date" /></label><label className="wide">Instituição<input name="institution" defaultValue={selectedInstitution} required list="institution-options" placeholder="Nome da instituição receptora" /><datalist id="institution-options">{partnerInstitutions.map(item => <option key={item.name} value={item.name} />)}</datalist></label><label className="wide">Condições e observações<span>*</span><textarea name="notes" required placeholder="Embalagem lacrada, condições de armazenamento..." /></label></div>
           <label className="safety-check"><input required type="checkbox" /><span>Confirmo que verifiquei validade, integridade da embalagem e condições de armazenamento.</span></label>
-          <div className="modal-actions"><button type="button" className="btn btn-secondary" onClick={() => setStep("list")}>Cancelar</button><button type="submit" disabled={add.isPending} className="btn btn-primary">{add.isPending ? "Salvando..." : "Solicitar contato"} <ArrowRight size={16} /></button></div>
+          <div className="modal-actions"><button type="button" className="btn btn-secondary" onClick={() => setStep("list")}>Cancelar</button><button type="submit" disabled={add.isPending} className="btn btn-primary">{add.isPending ? "Salvando..." : "Registrar doação"} <ArrowRight size={16} /></button></div>
         </form>
         <aside className="panel donation-guide"><span className="icon-box sage"><BadgeCheck size={20} /></span><h2>Checklist de doação segura</h2><ul><li><Check size={14} /> Dentro do prazo de validade</li><li><Check size={14} /> Embalagem íntegra e identificada</li><li><Check size={14} /> Armazenamento adequado</li><li><Check size={14} /> Instituição confirmou o recebimento</li></ul><p>A plataforma não atesta segurança sanitária. A avaliação humana continua obrigatória.</p></aside>
       </section> : <>
@@ -955,7 +975,7 @@ function AnalyticsPage({ notify, movements, lots }: Shared) {
   const cats = [...byCat.entries()].sort((a, b) => b[1] - a[1]);
   const catTotal = cats.reduce((a, [, v]) => a + v, 0) || 1;
   const exportCsv = () => {
-    const rows = ["Data,Tipo,Item,Categoria,Quantidade,Unidade,Valor,Motivo", ...movements.map((m) => `${m.created_at},${m.kind},"${m.lot_name}",${m.category},${m.quantity},${m.unit},${m.value},"${m.reason}"`)];
+    const rows = ["Data,Tipo,Item,Categoria,Quantidade,Unidade,Valor,Motivo", ...movements.filter(m => new Date(m.created_at).getTime() >= since).map(m => [m.created_at,m.kind,m.lot_name,m.category,Number(m.quantity),m.unit,Number(m.value),m.reason].map(csvCell).join(","))];
     const link = document.createElement("a");
     const url = URL.createObjectURL(new Blob([rows.join("\n")], { type: "text/csv;charset=utf-8" }));
     link.href = url; link.download = "movimentacoes-alimentia.csv"; link.click();
@@ -976,6 +996,7 @@ function AnalyticsPage({ notify, movements, lots }: Shared) {
 }
 
 function HistoryPage({ movements, donations }: Shared) {
+  const [page, setPage] = useState(0);
   const [kind, setKind] = useState("Todos");
   const [query, setQuery] = useState("");
   const entries = [
@@ -987,7 +1008,8 @@ function HistoryPage({ movements, donations }: Shared) {
       <section className="hero-row page-hero"><div><p className="eyebrow">RASTREABILIDADE</p><h1>Histórico</h1><p className="hero-copy">Registro de todas as entradas, baixas e doações da sua conta.</p></div></section>
       <section className="panel generic-panel">
         <div className="table-toolbar"><label className="search-box"><Search size={18} /><input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Buscar no histórico..." /></label><div className="filter-group">{["Todos", "Entrada", "Consumo", "Perda", "Ajuste", "Doação"].map((k) => <button key={k} className={kind === k ? "active" : ""} onClick={() => setKind(k)}>{k}</button>)}</div></div>
-        {entries.map((e, i) => <div className="history-row" key={e.id} style={{ animationDelay: `${Math.min(i, 12) * 35}ms` }}><span className="timeline-dot" /><div><strong>{e.title}</strong><p>{e.detail}</p></div><small>{new Date(e.at).toLocaleString("pt-BR", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" })}</small></div>)}
+        {entries.slice(Math.min(page, Math.max(0, Math.ceil(entries.length / 50) - 1)) * 50, (Math.min(page, Math.max(0, Math.ceil(entries.length / 50) - 1)) + 1) * 50).map((e, i) => <div className="history-row" key={e.id} style={{ animationDelay: `${Math.min(i, 12) * 35}ms` }}><span className="timeline-dot" /><div><strong>{e.title}</strong><p>{e.detail}</p></div><small>{new Date(e.at).toLocaleString("pt-BR", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" })}</small></div>)}
+        {entries.length > 50 && <div className="history-pagination"><button className="btn btn-secondary" disabled={page === 0} onClick={() => setPage(p => Math.max(0, p - 1))}>Anterior</button><span>{Math.min(page + 1, Math.ceil(entries.length / 50))} de {Math.ceil(entries.length / 50)}</span><button className="btn btn-secondary" disabled={page >= Math.ceil(entries.length / 50) - 1} onClick={() => setPage(p => p + 1)}>Próxima</button></div>}
         {!entries.length && <div className="empty-state"><History size={26} /><strong>Nada por aqui ainda</strong><span>As movimentações aparecerão conforme você usar a plataforma.</span></div>}
       </section>
     </>

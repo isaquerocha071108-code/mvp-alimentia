@@ -39,3 +39,10 @@ use the editor.
 - CEP discovery uses an authenticated, user-triggered Google gateway search bounded to 20 results; keep Places results in a five-minute transient query cache, never persist Google coordinates, and persist only the user-entered CEP to reduce costs without retaining provider content indefinitely.
 - Keep institution discovery in a focused component and its authenticated server function; donation selection passes only the chosen recipient into the existing donation workflow.
 - Login account selection updates only the owner's interface preference; full-page OAuth carries the validated choice in same-origin session storage and consumes it before loading the private profile.
+- Recipe browsing defaults to static official Globo search/category links; keep source discovery separate from curated favorites and explicitly requested AI generation to avoid paid retrieval or bulk copying.
+- AI recipes validate structured ingredients, quantities, missing items and safety notes before saving; reuse owner-scoped requests only for an identical daily inventory/preferences fingerprint while preserving the chosen model.
+- Continuous decorative motion stays on logos, small icons and the header accent, uses transform/opacity only, and is disabled for reduced-motion preferences to keep data and forms stable.
+- Clear all private query caches whenever authenticated identity changes, including sign-outs outside the app button, so stale records cannot cross accounts.
+- Reporting retrieves movement pages without silently truncating totals, paginates rendered history, and quotes CSV fields with spreadsheet formula protection.
+- Donation expiry is validated on creation and status/expiry edits in the database; old records remain readable, but expired donations cannot advance to distribution.
+- Static Globo references are intentionally public editorial metadata, not private account content; only user inventory, donations, preferences, favorites and generated recipes require owner access.
