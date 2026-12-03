@@ -1,4 +1,16 @@
-import { type FormEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type FormEvent, useEffect, useMemo, useRef, useState } from "react";
+import { useNavigate } from "@tanstack/react-router";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
+import { supabase } from "@/integrations/supabase/client";
+import { useTheme } from "@/hooks/use-theme";
+import { generateAiRecipes, type AiRecipe } from "@/lib/ai-recipes.functions";
+import {
+  type DonationRow, type Lot, type MovementRow, type ProfileRow, type Status,
+  donationFlow, fmtMoney, fmtNumber, sumWhere, timeAgo, toLot, weeklyTotals,
+  useAddDonation, useAddLot, useAddSampleLots, useContactInstitution, useDeleteLot, useDonations, useLots,
+  useMovements, useProfile, useRegisterMove, useSavedRecipes, useToggleSaved, useUpdateDonation, useUpdateProfile,
+} from "@/lib/alimentia-data";
 import logoAsset from "@/assets/alimentia-logo.png.asset.json";
 import {
   AlertCircle,
@@ -46,6 +58,8 @@ import {
   SlidersHorizontal,
   Sparkles,
   Sun,
+  Trash2,
+  Loader2,
   Target,
   Timer,
   TrendingDown,
@@ -58,31 +72,6 @@ import {
 } from "lucide-react";
 
 type Page = "Visão geral" | "Meus alimentos" | "Estoque" | "Alertas" | "Receitas IA" | "Doações" | "Instituições" | "Benefícios fiscais" | "Impacto" | "Análises" | "Histórico" | "Configurações";
-type Status = "Crítico" | "Atenção" | "Saudável";
-
-type Lot = {
-  id: string;
-  name: string;
-  category: string;
-  quantity: number;
-  unit: string;
-  expiry: string;
-  days: number;
-  location: string;
-  status: Status;
-  risk: number;
-  initials: string;
-  color: string;
-};
-
-const seedLots: Lot[] = [
-  { id: "LT-0284", name: "Tomate italiano", category: "Hortifruti", quantity: 18.5, unit: "kg", expiry: "Hoje", days: 0, location: "Câmara fria A", status: "Crítico", risk: 88, initials: "TO", color: "tomato" },
-  { id: "LT-0271", name: "Queijo minas", category: "Laticínios", quantity: 8, unit: "kg", expiry: "Amanhã", days: 1, location: "Geladeira 02", status: "Crítico", risk: 76, initials: "QM", color: "cheese" },
-  { id: "LT-0265", name: "Abobrinha", category: "Hortifruti", quantity: 12, unit: "kg", expiry: "Em 3 dias", days: 3, location: "Câmara fria A", status: "Atenção", risk: 61, initials: "AB", color: "zucchini" },
-  { id: "LT-0259", name: "Creme de leite", category: "Laticínios", quantity: 24, unit: "un", expiry: "Em 5 dias", days: 5, location: "Despensa B", status: "Atenção", risk: 44, initials: "CL", color: "cream" },
-  { id: "LT-0242", name: "Arroz arbóreo", category: "Grãos", quantity: 32, unit: "kg", expiry: "Em 42 dias", days: 42, location: "Despensa A", status: "Saudável", risk: 8, initials: "AR", color: "rice" },
-];
-
 const businessNavItems: { label: Page; icon: typeof LayoutDashboard; count?: number }[] = [
   { label: "Visão geral", icon: LayoutDashboard },
   { label: "Estoque", icon: Package },
@@ -250,29 +239,64 @@ function MiniBar({ value, tone = "green" }: { value: number; tone?: "green" | "o
   return <div className="mini-bar"><span className={tone} style={{ width: `${value}%` }} /></div>;
 }
 
-function Dashboard({
-  lots,
-  onNewLot,
-  onMove,
-  onNavigate,
-  notify,
-}: {
+type Shared = {
   lots: Lot[];
-  onNewLot: () => void;
-  onMove: (lot: Lot) => void;
+  movements: MovementRow[];
+  donations: DonationRow[];
+  profile: ProfileRow;
   onNavigate: (page: Page) => void;
   notify: (message: string) => void;
-}) {
+  onNewLot: () => void;
+  onMove: (lot: Lot) => void;
+  onSample: () => void;
+  sampling: boolean;
+};
+
+const todayLabel = () => new Intl.DateTimeFormat("pt-BR", { weekday: "long", day: "numeric", month: "long" }).format(new Date()).toUpperCase();
+const greeting = () => { const h = new Date().getHours(); return h < 12 ? "Bom dia" : h < 18 ? "Boa tarde" : "Boa noite"; };
+const firstName = (p: ProfileRow) => (p.display_name || "você").split(" ")[0];
+const kindIcon: Record<string, { icon: typeof Plus; tone: string }> = {
+  Entrada: { icon: Plus, tone: "blue" },
+  Consumo: { icon: ArrowDownRight, tone: "sage" },
+  Perda: { icon: TrendingDown, tone: "coral" },
+  Ajuste: { icon: SlidersHorizontal, tone: "lemon" },
+  Doação: { icon: HandHeart, tone: "sage" },
+};
+
+function EmptyLots({ onNewLot, onSample, sampling, personal }: { onNewLot: () => void; onSample: () => void; sampling: boolean; personal: boolean }) {
+  return <div className="panel empty-state empty-lots"><Package size={30} /><strong>{personal ? "Nenhum alimento cadastrado ainda" : "Nenhum lote cadastrado ainda"}</strong><span>Cadastre o primeiro item ou carregue exemplos para conhecer a plataforma.</span><div className="hero-actions"><button className="btn btn-primary" onClick={onNewLot}><Plus size={17} /> {personal ? "Adicionar alimento" : "Novo lote"}</button><button className="btn btn-secondary" disabled={sampling} onClick={onSample}><Sparkles size={16} /> {sampling ? "Carregando..." : "Carregar exemplos"}</button></div></div>;
+}
+
+function Dashboard({ lots, movements, donations, profile, onNewLot, onMove, onNavigate, notify, onSample, sampling }: Shared) {
   const riskLots = lots.filter((lot) => lot.status !== "Saudável");
   const [chartPeriod, setChartPeriod] = useState(0);
-  const periods = ["6 semanas", "3 meses", "6 meses"];
+  const periods = [{ label: "6 semanas", weeks: 6 }, { label: "12 semanas", weeks: 12 }, { label: "26 semanas", weeks: 26 }];
+  const weeks = periods[chartPeriod]!.weeks;
+  const saved = weeklyTotals(movements, ["Consumo", "Doação"], weeks);
+  const maxSaved = Math.max(1, ...saved);
+  const savedTotal = saved.reduce((a, b) => a + b, 0);
+  const stockValue = lots.reduce((a, l) => a + l.quantity * l.unitCost, 0);
+  const soon = lots.filter((l) => l.days <= profile.warning_days);
+  const soonValue = soon.reduce((a, l) => a + l.quantity * l.unitCost, 0);
+  const lossMonth = sumWhere(movements, ["Perda"], 30);
+  const lossPrev = sumWhere(movements, ["Perda"], 60) - lossMonth;
+  const preservedValue = sumWhere(movements, ["Consumo", "Doação"], 30, "value");
+  const preservedKg = sumWhere(movements, ["Consumo", "Doação"], 30);
+  const pendingDonation = donations.find((d) => d.status !== "Recebida" && d.status !== "Cancelada");
+  const consumption30 = (lot: Lot) => movements.filter((m) => m.lot_id === lot.id && m.kind === "Consumo").reduce((a, m) => a + Number(m.quantity), 0);
+  const forecast = riskLots.slice(0, 3).map((lot) => {
+    const daily = consumption30(lot) / 30;
+    const predicted = Math.min(lot.quantity, daily * Math.max(lot.days, 1));
+    return { lot, predicted, coverage: lot.quantity ? Math.round((predicted / lot.quantity) * 100) : 0 };
+  });
+  const top3 = riskLots.slice(0, 3);
   return (
     <>
       <section className="hero-row">
         <div>
-          <p className="eyebrow">TERÇA-FEIRA, 19 DE OUTUBRO</p>
-          <h1>Bom dia, Marina.</h1>
-          <p className="hero-copy">Seu estoque pede atenção em <strong>3 itens hoje.</strong></p>
+          <p className="eyebrow">{todayLabel()}</p>
+          <h1>{greeting()}, {firstName(profile)}.</h1>
+          <p className="hero-copy">{riskLots.length ? <>Seu estoque pede atenção em <strong>{riskLots.length} {riskLots.length === 1 ? "item" : "itens"}.</strong></> : "Nenhum lote em risco no momento. Ótimo trabalho!"}</p>
         </div>
         <div className="hero-actions">
           <button className="btn btn-secondary" onClick={() => onNavigate("Receitas IA")}><WandSparkles size={17} /> Criar receita</button>
@@ -282,22 +306,24 @@ function Dashboard({
 
       <section className="metric-grid">
         <article className="metric-card">
-          <div className="metric-top"><span className="icon-box sage"><Package size={20} /></span><span className="trend up"><ArrowUpRight size={13} /> 4,2%</span></div>
-          <p>Valor em estoque</p><strong>R$ 24.680</strong><small>642 itens em 128 lotes</small>
+          <div className="metric-top"><span className="icon-box sage"><Package size={20} /></span><span className="trend neutral">agora</span></div>
+          <p>Valor em estoque</p><strong>{fmtMoney(stockValue)}</strong><small>{lots.length} lotes ativos</small>
         </article>
         <article className="metric-card">
-          <div className="metric-top"><span className="icon-box coral"><Clock3 size={20} /></span><span className="trend neutral">hoje</span></div>
-          <p>Vencendo em 7 dias</p><strong>R$ 1.842</strong><small><b>14 lotes</b> precisam de ação</small>
+          <div className="metric-top"><span className="icon-box coral"><Clock3 size={20} /></span><span className="trend neutral">{profile.warning_days} dias</span></div>
+          <p>Vencendo em {profile.warning_days} dias</p><strong>{fmtMoney(soonValue)}</strong><small><b>{soon.length} lotes</b> precisam de ação</small>
         </article>
         <article className="metric-card">
-          <div className="metric-top"><span className="icon-box lemon"><TrendingDown size={20} /></span><span className="trend down"><ArrowDownRight size={13} /> 18%</span></div>
-          <p>Descarte neste mês</p><strong>24,8 kg</strong><small>Meta: menos de 32 kg</small>
+          <div className="metric-top"><span className="icon-box lemon"><TrendingDown size={20} /></span>{lossPrev > 0 ? <span className={`trend ${lossMonth <= lossPrev ? "down" : "up"}`}>{lossMonth <= lossPrev ? <ArrowDownRight size={13} /> : <ArrowUpRight size={13} />} {fmtNumber(Math.abs(((lossMonth - lossPrev) / lossPrev) * 100))}%</span> : <span className="trend neutral">30 dias</span>}</div>
+          <p>Perdas nos últimos 30 dias</p><strong>{fmtNumber(lossMonth)} un/kg</strong><small>Registradas como perda</small>
         </article>
         <article className="metric-card impact-card">
-          <div className="metric-top"><span className="icon-box white"><Leaf size={20} /></span><span className="soft-label">ESTIMATIVA</span></div>
-          <p>Valor preservado</p><strong>R$ 3.420</strong><small>pelo uso antecipado de 86 kg</small>
+          <div className="metric-top"><span className="icon-box white"><Leaf size={20} /></span><span className="soft-label">30 DIAS</span></div>
+          <p>Valor preservado</p><strong>{fmtMoney(preservedValue)}</strong><small>pelo uso ou doação de {fmtNumber(preservedKg)} un/kg</small>
         </article>
       </section>
+
+      {!lots.length && <EmptyLots onNewLot={onNewLot} onSample={onSample} sampling={sampling} personal={false} />}
 
       <section className="dashboard-grid">
         <article className="panel urgent-panel">
@@ -309,13 +335,14 @@ function Dashboard({
             {riskLots.slice(0, 4).map((lot) => (
               <div className="priority-row" key={lot.id}>
                 <div className={`food-avatar ${lot.color}`}>{lot.initials}</div>
-                <div className="priority-name"><strong>{lot.name}</strong><span>{lot.id} · {lot.location}</span></div>
-                <div className="qty"><strong>{lot.quantity} {lot.unit}</strong><span>disponíveis</span></div>
-                <div className="expiry"><strong>{lot.expiry}</strong><span>{lot.days === 0 ? "validade final" : `${lot.days} dias restantes`}</span></div>
+                <div className="priority-name"><strong>{lot.name}</strong><span>{lot.code} · {lot.location}</span></div>
+                <div className="qty"><strong>{fmtNumber(lot.quantity)} {lot.unit}</strong><span>disponíveis</span></div>
+                <div className="expiry"><strong>{lot.expiry}</strong><span>{lot.days <= 0 ? "validade final" : `${lot.days} dias restantes`}</span></div>
                 <StatusBadge status={lot.status} />
                 <button className="row-action" aria-label={`Movimentar ${lot.name}`} onClick={() => onMove(lot)}><Ellipsis size={19} /></button>
               </div>
             ))}
+            {!riskLots.length && <div className="empty-state"><Check size={26} /><strong>Tudo em dia</strong><span>Nenhum lote próximo do vencimento.</span></div>}
           </div>
           <div className="panel-foot">
             <span><Lightbulb size={16} /> Usar primeiro os lotes mais próximos do vencimento reduz perdas (FEFO).</span>
@@ -327,10 +354,10 @@ function Dashboard({
           <div className="insight-glow" />
           <div className="ai-label"><Sparkles size={15} /> INSIGHT ALIMENT.IA</div>
           <h2>Transforme risco<br />em menu do dia.</h2>
-          <p>Tomate, abobrinha e queijo podem virar <strong>42 porções</strong> e preservar cerca de <strong>R$ 318</strong>.</p>
+          <p>{top3.length ? <>{top3.map((l) => l.name).join(", ")} somam <strong>{fmtMoney(top3.reduce((a, l) => a + l.quantity * l.unitCost, 0))}</strong> em risco. A IA pode sugerir pratos com eles.</> : "Cadastre lotes para receber sugestões personalizadas de uso."}</p>
           <div className="ingredient-stack">
-            <span className="food-avatar tomato">TO</span><span className="food-avatar zucchini">AB</span><span className="food-avatar cheese">QM</span>
-            <small>3 lotes priorizados</small>
+            {top3.map((l) => <span key={l.id} className={`food-avatar ${l.color}`}>{l.initials}</span>)}
+            <small>{top3.length} lotes priorizados</small>
           </div>
           <button className="btn btn-light" onClick={() => onNavigate("Receitas IA")}>Gerar opções <ArrowRight size={16} /></button>
           <small className="disclaimer">Sugestão sujeita à avaliação do responsável técnico.</small>
@@ -340,72 +367,69 @@ function Dashboard({
       <section className="lower-grid">
         <article className="panel chart-panel">
           <div className="panel-head">
-            <div><h2>Desperdício evitado</h2><p>Últimas 6 semanas · estimativa operacional</p></div>
-            <button className="period-btn" onClick={() => { setChartPeriod(current => (current + 1) % periods.length); notify(`Período alterado para ${periods[(chartPeriod + 1) % periods.length]}.`); }}>{periods[chartPeriod]} <ChevronDown size={14} /></button>
+            <div><h2>Desperdício evitado</h2><p>Consumo e doações registrados · últimas {weeks} semanas</p></div>
+            <button className="period-btn" onClick={() => { const next = (chartPeriod + 1) % periods.length; setChartPeriod(next); notify(`Período alterado para ${periods[next]!.label}.`); }}>{periods[chartPeriod]!.label} <ChevronDown size={14} /></button>
           </div>
           <div className="chart-body">
-            <div className="chart-summary"><strong>86,4 kg</strong><span className="trend up"><ArrowUpRight size={13} /> 22% vs. período anterior</span></div>
+            <div className="chart-summary"><strong>{fmtNumber(savedTotal)} un/kg</strong><span className="trend neutral">aproveitados no período</span></div>
             <div className="bar-chart">
-              {[42, 56, 46, 70, 76, 92].map((height, index) => <div className="bar-col" key={height + index}><span style={{ height: `${height}%` }} /><small>S{index + 1}</small></div>)}
+              {saved.map((v, index) => <div className="bar-col" key={index}><span style={{ height: `${Math.max(4, (v / maxSaved) * 100)}%`, animationDelay: `${index * 60}ms` }} title={`${fmtNumber(v)}`} /><small>S{index + 1}</small></div>)}
             </div>
           </div>
         </article>
 
         <article className="panel forecast-panel">
           <div className="panel-head">
-            <div><h2>Previsão de consumo</h2><p>Média móvel · 30 dias</p></div>
-            <span className="confidence"><Target size={13} /> AMOSTRA SUFICIENTE</span>
+            <div><h2>Previsão de consumo</h2><p>Média de consumo registrado · 30 dias</p></div>
+            <span className="confidence"><Target size={13} /> {movements.some((m) => m.kind === "Consumo") ? "COM HISTÓRICO" : "SEM HISTÓRICO"}</span>
           </div>
           <div className="forecast-list">
-            {[
-              ["Tomate italiano", "18,5 kg", "16,2 kg", 88],
-              ["Queijo minas", "8,0 kg", "6,4 kg", 80],
-              ["Abobrinha", "12,0 kg", "9,1 kg", 76],
-            ].map(([name, stock, predicted, value]) => (
-              <div className="forecast-row" key={name as string}>
-                <div><strong>{name}</strong><span>Estoque {stock}</span></div>
-                <div className="forecast-value"><strong>{predicted}</strong><span>consumo previsto</span></div>
-                <MiniBar value={value as number} tone={Number(value) > 82 ? "green" : "orange"} />
+            {forecast.map(({ lot, predicted, coverage }) => (
+              <div className="forecast-row" key={lot.id}>
+                <div><strong>{lot.name}</strong><span>Estoque {fmtNumber(lot.quantity)} {lot.unit}</span></div>
+                <div className="forecast-value"><strong>{fmtNumber(predicted)} {lot.unit}</strong><span>consumo previsto até vencer</span></div>
+                <MiniBar value={coverage} tone={coverage > 82 ? "green" : coverage > 40 ? "orange" : "red"} />
               </div>
             ))}
+            {!forecast.length && <div className="empty-state"><Target size={24} /><span>Sem lotes em risco para prever.</span></div>}
           </div>
-          <button className="explain-btn" onClick={() => notify("Previsão baseada na média diária de consumo dos últimos 30 dias.")}><CircleHelp size={15} /> Como essa previsão funciona?</button>
+          <button className="explain-btn" onClick={() => notify("Previsão = média diária de consumo do lote nos últimos 30 dias × dias até vencer.")}><CircleHelp size={15} /> Como essa previsão funciona?</button>
         </article>
       </section>
 
       <section className="panel activity-panel">
         <div className="panel-head"><div><h2>Atividade recente</h2><p>Rastreabilidade das últimas movimentações</p></div><button className="text-btn" onClick={() => onNavigate("Histórico")}>Ver histórico <ArrowRight size={15} /></button></div>
         <div className="activity-list">
-          {[
-            { icon: ArrowDownRight, tone: "sage", title: "Baixa de consumo", text: "4,5 kg de Tomate italiano", meta: "por Júlia · há 18 min" },
-            { icon: Plus, tone: "blue", title: "Entrada de lote", text: "24 un de Creme de leite", meta: "por Marcos · há 1h" },
-            { icon: Check, tone: "lemon", title: "Receita aprovada", text: "Risoto cremoso de abobrinha", meta: "por Chef André · há 2h" },
-          ].map((item) => (
-            <div className="activity-item" key={item.title}>
-              <span className={`icon-box ${item.tone}`}><item.icon size={17} /></span>
-              <div><strong>{item.title}</strong><span>{item.text}</span></div><small>{item.meta}</small>
-            </div>
-          ))}
+          {movements.slice(0, 4).map((m) => { const k = kindIcon[m.kind] ?? kindIcon["Ajuste"]!; return (
+            <div className="activity-item" key={m.id}>
+              <span className={`icon-box ${k.tone}`}><k.icon size={17} /></span>
+              <div><strong>{m.kind === "Entrada" ? "Entrada de lote" : `Baixa: ${m.kind.toLowerCase()}`}</strong><span>{fmtNumber(Number(m.quantity))} {m.unit} de {m.lot_name}</span></div><small>{timeAgo(m.created_at)}</small>
+            </div>); })}
+          {!movements.length && <div className="empty-state"><History size={24} /><span>Nenhuma movimentação ainda.</span></div>}
         </div>
       </section>
       <section className="business-impact-strip">
-        <div><span className="icon-box sage"><HandHeart size={20} /></span><div><small>REDE DE DOAÇÃO</small><strong>1 retirada agendada</strong><p>Instituto Mesa Solidária · amanhã, 09:00</p></div><button className="text-btn" onClick={() => onNavigate("Doações")}>Acompanhar <ArrowRight size={15} /></button></div>
-        <div><span className="icon-box lemon"><Scale size={20} /></span><div><small>TRIAGEM FISCAL</small><strong>Documentação pendente</strong><p>2 operações aguardam conferência contábil</p></div><button className="text-btn" onClick={() => onNavigate("Benefícios fiscais")}>Revisar <ArrowRight size={15} /></button></div>
+        <div><span className="icon-box sage"><HandHeart size={20} /></span><div><small>REDE DE DOAÇÃO</small><strong>{pendingDonation ? pendingDonation.status : "Nenhuma doação em andamento"}</strong><p>{pendingDonation ? `${pendingDonation.title} · ${pendingDonation.institution}` : "Destine excedentes a instituições parceiras."}</p></div><button className="text-btn" onClick={() => onNavigate("Doações")}>Acompanhar <ArrowRight size={15} /></button></div>
+        <div><span className="icon-box lemon"><Scale size={20} /></span><div><small>TRIAGEM FISCAL</small><strong>Benefícios de doação</strong><p>Simule o potencial e confira a documentação</p></div><button className="text-btn" onClick={() => onNavigate("Benefícios fiscais")}>Revisar <ArrowRight size={15} /></button></div>
       </section>
     </>
   );
 }
 
-function PersonalDashboard({ lots, onNavigate, notify }: { lots: Lot[]; onNavigate: (page: Page) => void; notify: (message: string) => void }) {
+function PersonalDashboard({ lots, movements, donations, profile, onNavigate, onNewLot, notify, onSample, sampling }: Shared) {
   const foods = lots.slice(0, 4);
+  const attention = lots.filter((l) => l.status !== "Saudável");
+  const usedKg = sumWhere(movements, ["Consumo", "Doação"], 30);
+  const doneDonations = donations.filter((d) => d.status === "Recebida").length;
+  const combo = attention.slice(0, 3).map((l) => l.name);
   return (
     <>
       <section className="personal-welcome">
         <div>
           <span className="showcase-kicker"><Sparkles size={14} /> SUA COZINHA, MAIS INTELIGENTE</span>
-          <h1>Olá, Marina!<br /><em>O que vamos aproveitar hoje?</em></h1>
-          <p>Você tem 3 alimentos que merecem atenção. Criamos sugestões simples para evitar desperdício e variar o cardápio.</p>
-          <div className="hero-actions"><button className="btn btn-light" onClick={() => onNavigate("Receitas IA")}><Utensils size={17} /> Ver receitas para hoje</button><button className="btn personal-outline" onClick={() => onNavigate("Meus alimentos")}><Plus size={17} /> Adicionar alimento</button></div>
+          <h1>Olá, {firstName(profile)}!<br /><em>O que vamos aproveitar hoje?</em></h1>
+          <p>{attention.length ? `Você tem ${attention.length} ${attention.length === 1 ? "alimento que merece" : "alimentos que merecem"} atenção. A IA cria sugestões simples para evitar desperdício.` : "Nenhum alimento perto de vencer. Cadastre o que tem em casa para receber lembretes."}</p>
+          <div className="hero-actions"><button className="btn btn-light" onClick={() => onNavigate("Receitas IA")}><Utensils size={17} /> Ver receitas para hoje</button><button className="btn personal-outline" onClick={onNewLot}><Plus size={17} /> Adicionar alimento</button></div>
         </div>
         <div className="today-recipe">
           <span>RECEITA VERIFICADA</span><strong>Bolinho de arroz</strong><small>Use arroz pronto, ovo e temperos · 15 min</small><button onClick={() => onNavigate("Receitas IA")}>Ver receita e fonte <ArrowRight size={15} /></button>
@@ -413,21 +437,23 @@ function PersonalDashboard({ lots, onNavigate, notify }: { lots: Lot[]; onNaviga
       </section>
 
       <section className="personal-metrics">
-        <article><span className="icon-box coral"><Clock3 size={19} /></span><div><strong>3 alimentos</strong><small>para usar nos próximos dias</small></div></article>
+        <article><span className="icon-box coral"><Clock3 size={19} /></span><div><strong>{attention.length} alimentos</strong><small>para usar nos próximos dias</small></div></article>
         <article><span className="icon-box lemon"><ChefHat size={19} /></span><div><strong>{homeRecipes.length} receitas</strong><small>verificadas e com fonte</small></div></article>
-        <article><span className="icon-box sage"><Leaf size={19} /></span><div><strong>8,6 kg</strong><small>aproveitados neste mês</small></div></article>
-        <article><span className="icon-box orange-icon"><HandHeart size={19} /></span><div><strong>2 doações</strong><small>entregues com segurança</small></div></article>
+        <article><span className="icon-box sage"><Leaf size={19} /></span><div><strong>{fmtNumber(usedKg)} un/kg</strong><small>aproveitados em 30 dias</small></div></article>
+        <article><span className="icon-box orange-icon"><HandHeart size={19} /></span><div><strong>{doneDonations} {doneDonations === 1 ? "doação" : "doações"}</strong><small>entregues com segurança</small></div></article>
       </section>
+
+      {!lots.length && <EmptyLots onNewLot={onNewLot} onSample={onSample} sampling={sampling} personal />}
 
       <section className="personal-grid">
         <article className="panel">
           <div className="panel-head"><div><h2>Use primeiro</h2><p>Alimentos organizados pela data informada</p></div><button className="text-btn" onClick={() => onNavigate("Meus alimentos")}>Ver todos <ArrowRight size={15} /></button></div>
-          <div className="home-food-list">{foods.map(food => <div key={food.id}><span className={`food-avatar ${food.color}`}>{food.initials}</span><div><strong>{food.name}</strong><small>{food.quantity} {food.unit} · {food.expiry}</small></div><StatusBadge status={food.status} /></div>)}</div>
+          <div className="home-food-list">{foods.map(food => <div key={food.id}><span className={`food-avatar ${food.color}`}>{food.initials}</span><div><strong>{food.name}</strong><small>{fmtNumber(food.quantity)} {food.unit} · {food.expiry}</small></div><StatusBadge status={food.status} /></div>)}{!foods.length && <div className="empty-state"><Package size={22} /><span>Sua lista está vazia.</span></div>}</div>
         </article>
         <article className="panel quick-recipe">
           <span className="ai-label"><Sparkles size={14} /> COMBINAÇÃO INTELIGENTE</span>
-          <h2>Tomate + abobrinha + queijo</h2>
-          <p>Encontramos 6 ideias com estes ingredientes. A mais rápida fica pronta em 25 minutos.</p>
+          <h2>{combo.length ? combo.join(" + ") : "Sua próxima receita"}</h2>
+          <p>{combo.length ? "A IA monta receitas práticas com esses ingredientes antes que vençam." : "Cadastre alimentos e a IA sugere o que preparar."}</p>
           <button className="btn btn-light" onClick={() => onNavigate("Receitas IA")}>Explorar combinações <ArrowRight size={15} /></button>
         </article>
       </section>
@@ -442,27 +468,30 @@ function PersonalDashboard({ lots, onNavigate, notify }: { lots: Lot[]; onNaviga
   );
 }
 
-function PersonalFoods({ lots, onNewLot, notify }: { lots: Lot[]; onNewLot: () => void; notify: (message: string) => void }) {
+function PersonalFoods({ lots, onNewLot, onMove, onNavigate, onSample, sampling, notify }: Shared) {
   const [query, setQuery] = useState("");
-  const filtered = lots.filter(item => item.name.toLowerCase().includes(query.toLowerCase()));
+  const [sortSoon, setSortSoon] = useState(true);
+  const del = useDeleteLot();
+  const filtered = lots.filter(item => item.name.toLowerCase().includes(query.toLowerCase())).sort((a, b) => sortSoon ? a.days - b.days : a.name.localeCompare(b.name));
   return (
     <>
       <section className="hero-row page-hero"><div><p className="eyebrow">MINHA COZINHA</p><h1>Meus alimentos</h1><p className="hero-copy">Uma lista simples para lembrar o que você tem em casa e usar tudo no melhor momento.</p></div><button className="btn btn-primary" onClick={onNewLot}><Plus size={18} /> Adicionar alimento</button></section>
-      <section className="pantry-summary"><div><strong>{lots.length + 7}</strong><span>alimentos cadastrados</span></div><div><strong>3</strong><span>pedem atenção</span></div><div><strong>{homeRecipes.length}</strong><span>receitas verificadas</span></div></section>
-      <section className="panel">
-        <div className="table-toolbar"><label className="search-box"><Search size={18} /><input value={query} onChange={event => setQuery(event.target.value)} placeholder="Buscar nos meus alimentos..." /></label><button className="btn btn-secondary" onClick={() => notify("Lista organizada: usar primeiro os alimentos mais próximos da data informada.")}><SlidersHorizontal size={16} /> Usar primeiro</button></div>
-        <div className="pantry-cards">{filtered.map(food => <article key={food.id}><span className={`food-avatar ${food.color}`}>{food.initials}</span><div><small>{food.category}</small><strong>{food.name}</strong><p>{food.quantity} {food.unit} · {food.location}</p><StatusBadge status={food.status} /></div><button onClick={() => notify(`${food.name} selecionado para buscar receitas.`)}><ChefHat size={17} /> Receitas</button></article>)}</div>
-      </section>
+      <section className="pantry-summary"><div><strong>{lots.length}</strong><span>alimentos cadastrados</span></div><div><strong>{lots.filter(l => l.status !== "Saudável").length}</strong><span>pedem atenção</span></div><div><strong>{homeRecipes.length}</strong><span>receitas verificadas</span></div></section>
+      {!lots.length ? <EmptyLots onNewLot={onNewLot} onSample={onSample} sampling={sampling} personal /> : <section className="panel">
+        <div className="table-toolbar"><label className="search-box"><Search size={18} /><input value={query} onChange={event => setQuery(event.target.value)} placeholder="Buscar nos meus alimentos..." /></label><button className={`btn btn-secondary ${sortSoon ? "filter-active" : ""}`} onClick={() => setSortSoon(!sortSoon)}><SlidersHorizontal size={16} /> {sortSoon ? "Usar primeiro" : "Ordem A–Z"}</button></div>
+        <div className="pantry-cards">{filtered.map(food => <article key={food.id}><span className={`food-avatar ${food.color}`}>{food.initials}</span><div><small>{food.category}</small><strong>{food.name}</strong><p>{fmtNumber(food.quantity)} {food.unit} · {food.location} · {food.expiry}</p><StatusBadge status={food.status} /></div><div className="pantry-actions"><button onClick={() => onMove(food)}><Check size={16} /> Usei</button><button onClick={() => onNavigate("Receitas IA")}><ChefHat size={16} /> Receitas</button><button aria-label={`Excluir ${food.name}`} onClick={() => { if (window.confirm(`Excluir ${food.name}?`)) del.mutate(food.id, { onSuccess: () => notify(`${food.name} removido.`) }); }}><Trash2 size={15} /></button></div></article>)}</div>
+        {!filtered.length && <div className="empty-state"><Search size={26} /><strong>Nada encontrado</strong><span>Tente outro nome.</span></div>}
+      </section>}
     </>
   );
 }
 
-function Inventory({ lots, onNewLot, onMove, notify }: { lots: Lot[]; onNewLot: () => void; onMove: (lot: Lot) => void; notify: (message: string) => void }) {
+function Inventory({ lots, onNewLot, onMove, notify, onSample, sampling }: Shared) {
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState("Todos");
-  const filtered = lots.filter((lot) => (lot.name.toLowerCase().includes(query.toLowerCase()) || lot.id.toLowerCase().includes(query.toLowerCase())) && (status === "Todos" || lot.status === status));
+  const filtered = lots.filter((lot) => (lot.name.toLowerCase().includes(query.toLowerCase()) || lot.code.toLowerCase().includes(query.toLowerCase())) && (status === "Todos" || lot.status === status));
   const exportCsv = () => {
-    const rows = ["Lote,Produto,Quantidade,Unidade,Validade,Status", ...filtered.map((lot) => `${lot.id},${lot.name},${lot.quantity},${lot.unit},${lot.expiry},${lot.status}`)];
+    const rows = ["Lote,Produto,Quantidade,Unidade,Validade,Status", ...filtered.map((lot) => `${lot.code},"${lot.name}",${lot.quantity},${lot.unit},${lot.expiryDate},${lot.status}`)];
     const link = document.createElement("a");
     const url = URL.createObjectURL(new Blob([rows.join("\n")], { type: "text/csv;charset=utf-8" }));
     link.href = url;
@@ -475,7 +504,7 @@ function Inventory({ lots, onNewLot, onMove, notify }: { lots: Lot[]; onNewLot: 
     <>
       <section className="hero-row page-hero"><div><p className="eyebrow">INVENTÁRIO</p><h1>Estoque e lotes</h1><p className="hero-copy">Controle de saldo, validade e condição dos alimentos.</p></div><div className="hero-actions"><button className="btn btn-secondary" onClick={exportCsv}><Download size={17} /> Exportar CSV</button><button className="btn btn-primary" onClick={onNewLot}><Plus size={18} /> Novo lote</button></div></section>
       <section className="summary-strip">
-        <div><span>Total em estoque</span><strong>642 itens</strong></div><div><span>Lotes ativos</span><strong>{lots.length + 123}</strong></div><div><span>Valor total</span><strong>R$ 24.680</strong></div><div className="warning"><span>Em risco</span><strong>{lots.filter(l => l.status !== "Saudável").length} lotes</strong></div>
+        <div><span>Itens em estoque</span><strong>{fmtNumber(lots.reduce((a, l) => a + l.quantity, 0))}</strong></div><div><span>Lotes ativos</span><strong>{lots.length}</strong></div><div><span>Valor total</span><strong>{fmtMoney(lots.reduce((a, l) => a + l.quantity * l.unitCost, 0))}</strong></div><div className="warning"><span>Em risco</span><strong>{lots.filter(l => l.status !== "Saudável").length} lotes</strong></div>
       </section>
       <section className="panel table-panel">
         <div className="table-toolbar">
@@ -485,59 +514,92 @@ function Inventory({ lots, onNewLot, onMove, notify }: { lots: Lot[]; onNewLot: 
         <div className="inventory-table">
           <div className="table-row table-head"><span>Produto / lote</span><span>Saldo</span><span>Validade</span><span>Risco de sobra</span><span>Status</span><span /></div>
           {filtered.map(lot => <div className="table-row" key={lot.id}>
-            <div className="product-cell"><span className={`food-avatar ${lot.color}`}>{lot.initials}</span><div><strong>{lot.name}</strong><small>{lot.id} · {lot.category}</small></div></div>
-            <div><strong>{lot.quantity} {lot.unit}</strong><small>{lot.location}</small></div>
-            <div><strong>{lot.expiry}</strong><small>{lot.days === 0 ? "validade final" : `${lot.days} dias restantes`}</small></div>
+            <div className="product-cell"><span className={`food-avatar ${lot.color}`}>{lot.initials}</span><div><strong>{lot.name}</strong><small>{lot.code} · {lot.category}</small></div></div>
+            <div><strong>{fmtNumber(lot.quantity)} {lot.unit}</strong><small>{lot.location}</small></div>
+            <div><strong>{lot.expiry}</strong><small>{lot.days <= 0 ? "validade final" : `${lot.days} dias restantes`}</small></div>
             <div className="risk-cell"><strong>{lot.risk}%</strong><MiniBar value={lot.risk} tone={lot.risk > 70 ? "red" : lot.risk > 35 ? "orange" : "green"} /></div>
             <StatusBadge status={lot.status} />
-            <button className="row-action" onClick={() => onMove(lot)}><Ellipsis size={19} /></button>
+            <button className="row-action" aria-label={`Movimentar ${lot.name}`} onClick={() => onMove(lot)}><Ellipsis size={19} /></button>
           </div>)}
-          {!filtered.length && <div className="empty-state"><Search size={28} /><strong>Nenhum lote encontrado</strong><span>Ajuste os filtros para continuar.</span></div>}
+          {!filtered.length && (lots.length ? <div className="empty-state"><Search size={28} /><strong>Nenhum lote encontrado</strong><span>Ajuste os filtros para continuar.</span></div> : <EmptyLots onNewLot={onNewLot} onSample={onSample} sampling={sampling} personal={false} />)}
         </div>
       </section>
     </>
   );
 }
 
-function AlertsPage({ onMove, lots, notify, onNavigate }: { onMove: (lot: Lot) => void; lots: Lot[]; notify: (message: string) => void; onNavigate: (page: Page) => void }) {
+function AlertsPage({ onMove, lots, movements, profile, notify, onNavigate }: Shared) {
   const [tab, setTab] = useState<"Todos" | "Críticos" | "Atenção" | "Resolvidos">("Todos");
-  const visibleLots = tab === "Resolvidos" ? [] : lots.filter(lot => lot.status !== "Saudável" && (tab === "Todos" || (tab === "Críticos" ? lot.status === "Crítico" : lot.status === "Atenção")));
+  const [seen, setSeen] = useState(false);
+  const open = lots.filter(lot => lot.status !== "Saudável");
+  const critical = open.filter(l => l.status === "Crítico");
+  const attention = open.filter(l => l.status === "Atenção");
+  const resolved = movements.filter(m => m.kind !== "Entrada").slice(0, 12);
+  const visibleLots = tab === "Todos" ? open : tab === "Críticos" ? critical : tab === "Atenção" ? attention : [];
   return (
     <>
-      <section className="hero-row page-hero"><div><p className="eyebrow">MONITORAMENTO</p><h1>Central de alertas</h1><p className="hero-copy">Ações priorizadas por urgência, risco e impacto financeiro.</p></div><button className="btn btn-secondary" onClick={() => notify("Todos os alertas foram marcados como vistos.")}><Check size={17} /> Marcar como vistos</button></section>
+      <section className="hero-row page-hero"><div><p className="eyebrow">MONITORAMENTO</p><h1>Central de alertas</h1><p className="hero-copy">Ações priorizadas por urgência, risco e impacto financeiro.</p></div><button className="btn btn-secondary" onClick={() => { setSeen(true); notify("Todos os alertas foram marcados como vistos."); }}><Check size={17} /> Marcar como vistos</button></section>
       <section className="alert-layout">
         <div className="panel alerts-list">
-          <div className="alert-tabs">{(["Todos", "Críticos", "Atenção", "Resolvidos"] as const).map(item => <button className={tab === item ? "active" : ""} onClick={() => setTab(item)} key={item}>{item} {item !== "Resolvidos" && <span>{item === "Todos" ? 4 : item === "Críticos" ? 2 : 2}</span>}</button>)}</div>
-          {visibleLots.map((lot, index) => <div className="alert-item" key={lot.id}>
+          <div className="alert-tabs">{(["Todos", "Críticos", "Atenção", "Resolvidos"] as const).map(item => <button className={tab === item ? "active" : ""} onClick={() => setTab(item)} key={item}>{item} <span>{item === "Todos" ? open.length : item === "Críticos" ? critical.length : item === "Atenção" ? attention.length : resolved.length}</span></button>)}</div>
+          {visibleLots.map((lot, index) => <div className="alert-item" key={lot.id} style={{ animationDelay: `${index * 50}ms` }}>
             <span className={`alert-icon ${lot.status === "Crítico" ? "critical" : "attention"}`}>{lot.status === "Crítico" ? <TriangleAlert size={20} /> : <Clock3 size={20} />}</span>
-            <div className="alert-copy"><div><strong>{lot.days === 0 ? "Lote vence hoje" : `Lote vence em ${lot.days} ${lot.days === 1 ? "dia" : "dias"}`}</strong><span className="new-dot">{index < 2 ? "NOVO" : ""}</span></div><p><b>{lot.name}</b> · {lot.quantity} {lot.unit} em {lot.location}</p><small>Risco estimado de sobra: {lot.risk}% · Atualizado hoje, 07:00</small></div>
+            <div className="alert-copy"><div><strong>{lot.days < 0 ? "Lote vencido" : lot.days === 0 ? "Lote vence hoje" : `Lote vence em ${lot.days} ${lot.days === 1 ? "dia" : "dias"}`}</strong><span className="new-dot">{!seen && index < 2 ? "NOVO" : ""}</span></div><p><b>{lot.name}</b> · {fmtNumber(lot.quantity)} {lot.unit} em {lot.location}</p><small>Risco estimado de sobra: {lot.risk}% · Validade {new Date(`${lot.expiryDate}T12:00:00`).toLocaleDateString("pt-BR")}</small></div>
             <button className="btn btn-small" onClick={() => onMove(lot)}>Registrar ação</button>
           </div>)}
-          {!visibleLots.length && <div className="empty-state"><Check size={28} /><strong>Nenhum alerta nesta categoria</strong><span>Você está em dia por aqui.</span></div>}
+          {tab === "Resolvidos" && resolved.map((m) => <div className="alert-item" key={m.id}><span className="alert-icon resolved"><Check size={20} /></span><div className="alert-copy"><div><strong>{m.kind} registrado</strong></div><p><b>{m.lot_name}</b> · {fmtNumber(Number(m.quantity))} {m.unit}{m.reason ? ` · ${m.reason}` : ""}</p><small>{timeAgo(m.created_at)}</small></div></div>)}
+          {((tab !== "Resolvidos" && !visibleLots.length) || (tab === "Resolvidos" && !resolved.length)) && <div className="empty-state"><Check size={28} /><strong>Nenhum alerta nesta categoria</strong><span>Você está em dia por aqui.</span></div>}
         </div>
-        <aside className="panel rule-card"><span className="icon-box sage"><SlidersHorizontal size={20} /></span><h2>Regras de alerta</h2><p>As faixas seguem as configurações do estabelecimento.</p><div className="rule-list"><span><i className="red" /> Crítico <b>0–2 dias</b></span><span><i className="orange" /> Atenção <b>3–7 dias</b></span><span><i className="green" /> Saudável <b>+7 dias</b></span></div><button className="btn btn-secondary" onClick={() => onNavigate("Configurações")}>Configurar prazos</button></aside>
+        <aside className="panel rule-card"><span className="icon-box sage"><SlidersHorizontal size={20} /></span><h2>Regras de alerta</h2><p>As faixas seguem as suas configurações.</p><div className="rule-list"><span><i className="red" /> Crítico <b>até {profile.critical_days} dias</b></span><span><i className="orange" /> Atenção <b>{profile.critical_days + 1}–{profile.warning_days} dias</b></span><span><i className="green" /> Saudável <b>+{profile.warning_days} dias</b></span></div><button className="btn btn-secondary" onClick={() => onNavigate("Configurações")}>Configurar prazos</button></aside>
       </section>
     </>
   );
 }
 
-function VerifiedRecipes({ notify, accountType }: { notify: (message: string) => void; accountType: AccountType }) {
+function AiRecipesPanel({ lots, notify }: { lots: Lot[]; notify: (message: string) => void }) {
+  const generate = useServerFn(generateAiRecipes);
+  const [focus, setFocus] = useState("");
+  const [open, setOpen] = useState<number | null>(0);
+  const mutation = useMutation({
+    mutationFn: (f: string) => generate({ data: { focus: f } }),
+    onSuccess: (res) => { if (res.error) notify(res.error); setOpen(0); },
+    onError: () => notify("Não foi possível gerar receitas agora."),
+  });
+  const recipes: AiRecipe[] = mutation.data?.recipes ?? [];
+  const priority = lots.filter((l) => l.status !== "Saudável").slice(0, 5);
+  return (
+    <section className="panel ai-recipes">
+      <div className="panel-head"><div><span className="ai-label"><Sparkles size={14} /> GERADO POR IA COM SEUS ALIMENTOS</span><h2>Receitas sob medida</h2><p>{priority.length ? `Priorizando: ${priority.map((l) => l.name).join(", ")}` : "A IA usa os alimentos cadastrados, priorizando os que vencem primeiro."}</p></div></div>
+      <form className="ai-form" onSubmit={(e) => { e.preventDefault(); mutation.mutate(focus); }}>
+        <label className="search-box"><WandSparkles size={18} /><input value={focus} onChange={(e) => setFocus(e.target.value)} maxLength={200} placeholder="Opcional: vegetariano, rápido, para 4 pessoas..." /></label>
+        <button className="btn btn-primary" disabled={mutation.isPending} type="submit">{mutation.isPending ? <><Loader2 size={17} className="spin" /> Criando receitas...</> : <><Sparkles size={17} /> Gerar receitas</>}</button>
+      </form>
+      {mutation.isPending && <div className="ai-skeletons">{[0, 1, 2].map((i) => <div key={i} className="skeleton" style={{ animationDelay: `${i * 120}ms` }} />)}</div>}
+      {!!recipes.length && <div className="ai-recipe-list">{recipes.map((r, i) => <article key={r.name + i} className={`ai-recipe ${open === i ? "open" : ""}`} style={{ animationDelay: `${i * 90}ms` }}>
+        <button className="ai-recipe-head" onClick={() => setOpen(open === i ? null : i)}><span className="icon-box lemon"><ChefHat size={18} /></span><div><strong>{r.name}</strong><small>{r.time} · {r.servings}</small></div><ChevronDown size={18} /></button>
+        {open === i && <div className="ai-recipe-body"><p>{r.description}</p><div className="ingredient-preview"><small>APROVEITA</small><div>{r.uses.map((u) => <span key={u}>{u}</span>)}</div></div><ol>{r.steps.map((st, k) => <li key={k}>{st}</li>)}</ol>{r.tip && <p className="ai-tip"><Lightbulb size={15} /> {r.tip}</p>}</div>}
+      </article>)}</div>}
+      <small className="disclaimer">Sugestões geradas por IA. Confira sempre a validade e as condições dos alimentos.</small>
+    </section>
+  );
+}
+
+function VerifiedRecipes({ notify, accountType, lots }: { notify: (message: string) => void; accountType: AccountType; lots: Lot[] }) {
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState("Todas");
-  const [favorites, setFavorites] = useState<Set<string>>(new Set());
+  const [onlySaved, setOnlySaved] = useState(false);
+  const savedQuery = useSavedRecipes();
+  const toggleSaved = useToggleSaved();
+  const favorites = savedQuery.data ?? new Set<string>();
   const [selected, setSelected] = useState<HomeRecipe | null>(null);
   const categories = ["Todas", "Sobras de arroz", "Legumes", "Pães", "Frutas", "Proteínas"];
   const filtered = homeRecipes.filter(recipe => {
     const text = `${recipe.name} ${recipe.description} ${recipe.uses.join(" ")}`.toLowerCase();
-    return (category === "Todas" || recipe.category === category) && text.includes(query.toLowerCase());
+    return (category === "Todas" || recipe.category === category) && text.includes(query.toLowerCase()) && (!onlySaved || favorites.has(recipe.id));
   });
   const toggleFavorite = (id: string) => {
-    setFavorites(current => {
-      const next = new Set(current);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
+    const saved = favorites.has(id);
+    toggleSaved.mutate({ recipeId: id, saved }, { onSuccess: () => notify(saved ? "Receita removida das salvas." : "Receita salva na sua conta."), onError: () => notify("Não foi possível salvar agora.") });
   };
   const openSource = (recipe: HomeRecipe) => window.open(recipe.url, "_blank", "noopener,noreferrer");
 
@@ -559,15 +621,17 @@ function VerifiedRecipes({ notify, accountType }: { notify: (message: string) =>
         </div>
       </section>
 
+      <AiRecipesPanel lots={lots} notify={notify} />
+
       {accountType === "business" && <section className="corporate-eligibility">
         <div><span className="icon-box sage"><CheckCircle2 size={19} /></span><div><strong>Lotes elegíveis para sugestão</strong><small>Tomate, abobrinha e queijo passaram pelos filtros de validade e condição.</small></div></div>
-        <span>Revisão humana obrigatória</span><button onClick={() => notify("Critérios de elegibilidade abertos para conferência.")}>Ver critérios <ArrowRight size={14} /></button>
+        <span>Revisão humana obrigatória</span><button onClick={() => notify("Critérios: dentro da validade, embalagem íntegra, armazenamento adequado e aprovação do responsável técnico.")}>Ver critérios <ArrowRight size={14} /></button>
       </section>}
 
       <section className="recipe-discovery">
         <div className="recipe-search-row">
           <label className="search-box"><Search size={18} /><input value={query} onChange={event => setQuery(event.target.value)} placeholder="Busque por receita ou ingrediente..." /></label>
-          <button className="favorite-filter" onClick={() => notify(`${favorites.size} receita${favorites.size === 1 ? "" : "s"} salva${favorites.size === 1 ? "" : "s"} nesta sessão.`)}><Bookmark size={16} /> Salvas <span>{favorites.size}</span></button>
+          <button className={`favorite-filter ${onlySaved ? "filter-active" : ""}`} aria-pressed={onlySaved} onClick={() => setOnlySaved(!onlySaved)}><Bookmark size={16} /> Salvas <span>{favorites.size}</span></button>
         </div>
         <div className="recipe-category-tabs">{categories.map(item => <button className={category === item ? "active" : ""} onClick={() => setCategory(item)} key={item}>{item}</button>)}</div>
       </section>
@@ -603,7 +667,7 @@ function VerifiedRecipes({ notify, accountType }: { notify: (message: string) =>
           <div className="detail-facts"><span><Timer size={16} /><div><small>TEMPO INDICADO</small><strong>{selected.time}</strong></div></span><span><UserRound size={16} /><div><small>RENDIMENTO</small><strong>{selected.servings}</strong></div></span></div>
           <div className="detail-ingredients"><small>INGREDIENTES-CHAVE</small>{selected.uses.map(item => <span key={item}><Check size={13} /> {item}</span>)}</div>
           <div className="source-credit"><BookOpen size={17} /><div><small>CONTEÚDO ORIGINAL</small><strong>{selected.source}</strong></div></div>
-          {accountType === "business" && <button className="btn btn-secondary detail-review-button" onClick={() => notify(`${selected.name} adicionada à fila de avaliação técnica.`)}><ChefHat size={15} /> Adicionar à avaliação técnica</button>}
+          {accountType === "business" && <button className="btn btn-secondary detail-review-button" onClick={() => { if (!favorites.has(selected.id)) toggleSaved.mutate({ recipeId: selected.id, saved: false }); notify(`${selected.name} salva para avaliação técnica.`); }}><ChefHat size={15} /> Adicionar à avaliação técnica</button>}
           <button className="btn btn-primary detail-source-button" onClick={() => openSource(selected)}>Ver ingredientes e modo de preparo <ExternalLink size={15} /></button>
           <p className="external-notice">Você será direcionado ao site oficial Receitas Globo.</p>
         </div>
@@ -612,9 +676,7 @@ function VerifiedRecipes({ notify, accountType }: { notify: (message: string) =>
   );
 }
 
-function RecipesPage({ notify, accountType }: { notify: (message: string) => void; accountType: AccountType }) {
-  return <VerifiedRecipes notify={notify} accountType={accountType} />;
-}
+
 
 const partnerInstitutions = [
   { name: "Banco de Alimentos Esperança", distance: "2,4 km", city: "São Paulo · SP", accepts: "Não perecíveis, hortifruti", verified: true },
@@ -622,35 +684,59 @@ const partnerInstitutions = [
   { name: "Cozinha Comunitária Sementes", distance: "6,8 km", city: "São Paulo · SP", accepts: "Hortifruti e grãos", verified: false },
 ];
 
-function DonationsPage({ accountType, notify }: { accountType: AccountType; notify: (message: string) => void }) {
+function DonationsPage({ accountType, notify, donations, lots }: { accountType: AccountType; notify: (message: string) => void; donations: DonationRow[]; lots: Lot[] }) {
   const [step, setStep] = useState<"list" | "new" | "success">("list");
+  const [filter, setFilter] = useState<"Todas" | "Em andamento" | "Recebidas">("Todas");
+  const add = useAddDonation();
+  const update = useUpdateDonation();
   if (step === "success") {
-    return <section className="donation-success"><span><Check size={28} /></span><p className="eyebrow">DOAÇÃO REGISTRADA</p><h1>Obrigado por compartilhar.</h1><p>A instituição receberá um aviso para combinar a entrega. A doação só deve seguir após avaliação das condições do alimento.</p><button className="btn btn-primary" onClick={() => setStep("list")}>Voltar às doações</button></section>;
+    return <section className="donation-success"><span><Check size={28} /></span><p className="eyebrow">DOAÇÃO REGISTRADA</p><h1>Obrigado por compartilhar.</h1><p>Sua doação foi salva. Acompanhe cada etapa até o recebimento. A doação só deve seguir após avaliação das condições do alimento.</p><button className="btn btn-primary" onClick={() => setStep("list")}>Voltar às doações</button></section>;
   }
+  const done = donations.filter(d => d.status === "Recebida");
+  const pending = donations.filter(d => d.status !== "Recebida" && d.status !== "Cancelada");
+  const shown = filter === "Todas" ? donations : filter === "Recebidas" ? done : pending;
+  const submit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const f = new FormData(event.currentTarget);
+    add.mutate({ title: String(f.get("title")), quantity: Number(f.get("quantity") || 1), expiry_date: String(f.get("expiry") || "") || null, institution: String(f.get("institution")), notes: String(f.get("notes") || "") }, {
+      onSuccess: () => setStep("success"),
+      onError: () => notify("Não foi possível registrar a doação."),
+    });
+  };
+  const advance = (d: DonationRow) => {
+    const idx = donationFlow.indexOf(d.status as (typeof donationFlow)[number]);
+    if (idx < 0 || idx >= donationFlow.length - 1) { notify(`“${d.title}” já foi recebida.`); return; }
+    const next = donationFlow[idx + 1]!;
+    update.mutate({ id: d.id, status: next }, { onSuccess: () => notify(`Status atualizado para “${next}”.`) });
+  };
   return (
     <>
       <section className="hero-row page-hero"><div><p className="eyebrow">REDE DE SOLIDARIEDADE</p><h1>Doação de alimentos</h1><p className="hero-copy">{accountType === "personal" ? "Compartilhe alimentos próprios para consumo com instituições próximas." : "Organize lotes elegíveis, documentação e destinação responsável."}</p></div><button className="btn btn-primary" onClick={() => setStep(step === "new" ? "list" : "new")}><HandHeart size={18} /> {step === "new" ? "Ver doações" : "Nova doação"}</button></section>
       {step === "new" ? <section className="donation-form-layout">
-        <form className="panel donation-form" onSubmit={event => { event.preventDefault(); setStep("success"); }}>
+        <form className="panel donation-form" onSubmit={submit}>
           <div className="panel-head"><div><h2>Preparar doação</h2><p>Informe apenas alimentos dentro da validade e em boas condições.</p></div></div>
-          <div className="form-grid"><label className="wide">Alimento<span>*</span><input required placeholder="Ex.: 5 pacotes de arroz" /></label><label>Quantidade<span>*</span><input required type="number" min="1" placeholder="0" /></label><label>Validade<span>*</span><input required type="date" /></label><label className="wide">Instituição<select>{partnerInstitutions.map(item => <option key={item.name}>{item.name}</option>)}</select></label><label className="wide">Condições e observações<textarea required placeholder="Embalagem lacrada, condições de armazenamento..." /></label></div>
+          <div className="form-grid"><label className="wide">Alimento<span>*</span><input name="title" required list="donation-lots" placeholder="Ex.: 5 pacotes de arroz" /><datalist id="donation-lots">{lots.map(l => <option key={l.id} value={l.name} />)}</datalist></label><label>Quantidade<span>*</span><input name="quantity" required type="number" min="0.1" step="0.1" placeholder="0" /></label><label>Validade<span>*</span><input name="expiry" required type="date" /></label><label className="wide">Instituição<select name="institution">{partnerInstitutions.map(item => <option key={item.name}>{item.name}</option>)}</select></label><label className="wide">Condições e observações<span>*</span><textarea name="notes" required placeholder="Embalagem lacrada, condições de armazenamento..." /></label></div>
           <label className="safety-check"><input required type="checkbox" /><span>Confirmo que verifiquei validade, integridade da embalagem e condições de armazenamento.</span></label>
-          <div className="modal-actions"><button type="button" className="btn btn-secondary" onClick={() => setStep("list")}>Cancelar</button><button type="submit" className="btn btn-primary">Solicitar contato <ArrowRight size={16} /></button></div>
+          <div className="modal-actions"><button type="button" className="btn btn-secondary" onClick={() => setStep("list")}>Cancelar</button><button type="submit" disabled={add.isPending} className="btn btn-primary">{add.isPending ? "Salvando..." : "Solicitar contato"} <ArrowRight size={16} /></button></div>
         </form>
         <aside className="panel donation-guide"><span className="icon-box sage"><BadgeCheck size={20} /></span><h2>Checklist de doação segura</h2><ul><li><Check size={14} /> Dentro do prazo de validade</li><li><Check size={14} /> Embalagem íntegra e identificada</li><li><Check size={14} /> Armazenamento adequado</li><li><Check size={14} /> Instituição confirmou o recebimento</li></ul><p>A plataforma não atesta segurança sanitária. A avaliação humana continua obrigatória.</p></aside>
       </section> : <>
-        <section className="donation-stats"><article><span className="icon-box sage"><HandHeart size={20} /></span><div><small>DOAÇÕES CONCLUÍDAS</small><strong>{accountType === "personal" ? "2" : "18"}</strong></div></article><article><span className="icon-box lemon"><Package size={20} /></span><div><small>ALIMENTOS DESTINADOS</small><strong>{accountType === "personal" ? "12,4 kg" : "286 kg"}</strong></div></article><article><span className="icon-box coral"><Clock3 size={20} /></span><div><small>AGUARDANDO RETIRADA</small><strong>1</strong></div></article></section>
+        <section className="donation-stats"><article><span className="icon-box sage"><HandHeart size={20} /></span><div><small>DOAÇÕES CONCLUÍDAS</small><strong>{done.length}</strong></div></article><article><span className="icon-box lemon"><Package size={20} /></span><div><small>ITENS DESTINADOS</small><strong>{fmtNumber(done.reduce((a, d) => a + Number(d.quantity), 0))}</strong></div></article><article><span className="icon-box coral"><Clock3 size={20} /></span><div><small>EM ANDAMENTO</small><strong>{pending.length}</strong></div></article></section>
         <section className="panel donation-history">
-          <div className="panel-head"><div><h2>Doações recentes</h2><p>Acompanhe cada etapa até o recebimento</p></div></div>
-          {[["Cesta de alimentos não perecíveis", "Banco de Alimentos Esperança", "Recebida", "12 out"],["Hortifruti selecionado", "Instituto Mesa Solidária", "Retirada agendada", "18 out"]].map(([title, org, status, date]) => <div className="donation-row" key={title}><span className="icon-box sage"><HandHeart size={18} /></span><div><strong>{title}</strong><small>{org} · {date}</small></div><span className={status === "Recebida" ? "donation-status done" : "donation-status pending"}>{status}</span><button onClick={() => notify(`Detalhes de “${title}” abertos.`)}><ArrowRight size={17} /></button></div>)}
+          <div className="panel-head"><div><h2>Suas doações</h2><p>Toque na seta para avançar a etapa até o recebimento</p></div><div className="alert-tabs compact">{(["Todas", "Em andamento", "Recebidas"] as const).map(t => <button key={t} className={filter === t ? "active" : ""} onClick={() => setFilter(t)}>{t}</button>)}</div></div>
+          {shown.map((d, i) => <div className="donation-row" key={d.id} style={{ animationDelay: `${i * 50}ms` }}><span className="icon-box sage"><HandHeart size={18} /></span><div><strong>{d.title}</strong><small>{d.institution} · {new Date(d.created_at).toLocaleDateString("pt-BR")} · {fmtNumber(Number(d.quantity))} itens</small></div><span className={d.status === "Recebida" ? "donation-status done" : "donation-status pending"}>{d.status}</span><button aria-label={`Avançar etapa de ${d.title}`} disabled={d.status === "Recebida"} onClick={() => advance(d)}><ArrowRight size={17} /></button></div>)}
+          {!shown.length && <div className="empty-state"><HandHeart size={26} /><strong>Nenhuma doação aqui</strong><span>Clique em “Nova doação” para começar.</span></div>}
         </section>
       </>}
     </>
   );
 }
 
-function InstitutionsPage({ notify }: { notify: (message: string) => void }) {
+function InstitutionsPage({ notify, onNavigate }: { notify: (message: string) => void; onNavigate: (page: Page) => void }) {
   const [query, setQuery] = useState("");
+  const [details, setDetails] = useState<string | null>(null);
+  const [contacting, setContacting] = useState<string | null>(null);
+  const contact = useContactInstitution();
   const [distance, setDistance] = useState(10);
   const [verifiedOnly, setVerifiedOnly] = useState(false);
   const results = partnerInstitutions.filter(item => {
@@ -662,7 +748,9 @@ function InstitutionsPage({ notify }: { notify: (message: string) => void }) {
     <>
       <section className="hero-row page-hero"><div><p className="eyebrow">PARCEIROS DE IMPACTO</p><h1>Instituições e ONGs</h1><p className="hero-copy">Encontre organizações receptoras e consulte critérios antes de destinar alimentos.</p></div></section>
       <section className="institution-search"><label className="search-box"><Search size={18} /><input value={query} onChange={event => setQuery(event.target.value)} placeholder="Buscar instituição ou alimento aceito..." /></label><button className="btn btn-secondary" onClick={() => { const next = distance === 10 ? 25 : distance === 25 ? 100 : 10; setDistance(next); notify(next === 100 ? "Exibindo instituições de qualquer distância." : `Raio alterado para ${next} km.`); }}><MapPin size={17} /> {distance === 100 ? "Qualquer distância" : `Até ${distance} km`}</button><button className={`btn btn-secondary ${verifiedOnly ? "filter-active" : ""}`} onClick={() => { setVerifiedOnly(!verifiedOnly); notify(!verifiedOnly ? "Filtro: somente instituições verificadas." : "Filtro de verificação removido."); }}><SlidersHorizontal size={17} /> {verifiedOnly ? "Verificadas" : "Filtros"}</button></section>
-      <section className="institution-grid">{results.map(item => <article className="panel institution-card" key={item.name}><div className="institution-top"><span className="ngo-logo"><Landmark size={23} /></span>{item.verified && <span className="verified"><BadgeCheck size={13} /> Parceira verificada</span>}</div><h2>{item.name}</h2><p><MapPin size={14} /> {item.city} · {item.distance}</p><div><small>RECEBE</small><strong>{item.accepts}</strong></div><div className="institution-actions"><button className="btn btn-secondary" onClick={() => notify(`Perfil de ${item.name} aberto.`)}>Ver detalhes</button><button className="btn btn-primary" onClick={() => notify(`Contato com ${item.name} iniciado.`)}>Entrar em contato</button></div></article>)}</section>
+      <section className="institution-grid">{results.map(item => <article className="panel institution-card" key={item.name}><div className="institution-top"><span className="ngo-logo"><Landmark size={23} /></span>{item.verified && <span className="verified"><BadgeCheck size={13} /> Parceira verificada</span>}</div><h2>{item.name}</h2><p><MapPin size={14} /> {item.city} · {item.distance}</p><div><small>RECEBE</small><strong>{item.accepts}</strong></div>{details === item.name && <div className="institution-details"><p><b>Horário:</b> seg. a sex., 8h às 17h</p><p><b>Recebe:</b> {item.accepts}</p><p><b>Situação:</b> {item.verified ? "Parceira verificada pela AlimentIA" : "Cadastro em verificação"}</p><button className="text-btn" onClick={() => onNavigate("Doações")}>Doar para esta instituição <ArrowRight size={14} /></button></div>}
+        {contacting === item.name && <form className="institution-contact" onSubmit={(e) => { e.preventDefault(); const msg = String(new FormData(e.currentTarget).get("msg") || ""); contact.mutate({ institution: item.name, message: msg }, { onSuccess: () => { setContacting(null); notify(`Mensagem enviada para ${item.name}.`); }, onError: () => notify("Não foi possível enviar agora.") }); }}><textarea name="msg" required maxLength={1000} placeholder="Conte o que você deseja doar e quando pode entregar." /><button className="btn btn-primary btn-small" disabled={contact.isPending} type="submit">Enviar mensagem</button></form>}
+        <div className="institution-actions"><button className="btn btn-secondary" onClick={() => setDetails(details === item.name ? null : item.name)}>{details === item.name ? "Ocultar detalhes" : "Ver detalhes"}</button><button className="btn btn-primary" onClick={() => setContacting(contacting === item.name ? null : item.name)}>Entrar em contato</button></div></article>)}</section>
       {!results.length && <div className="panel empty-state"><Search size={28} /><strong>Nenhuma instituição encontrada</strong><span>Amplie o raio ou remova filtros para ver mais resultados.</span></div>}
       <div className="methodology panel"><CircleHelp size={18} /><div><strong>Validação necessária</strong><p>Cadastro na plataforma não substitui qualificação sanitária, jurídica, fiscal ou documental da instituição receptora.</p></div></div>
     </>
@@ -835,154 +923,134 @@ function TaxBenefitsPage({ notify }: { notify: (message: string) => void }) {
   );
 }
 
-function PersonalImpact() {
+function PersonalImpact({ movements, donations, profile }: Shared) {
+  const used = sumWhere(movements, ["Consumo", "Doação"], 30);
+  const meals = movements.filter((m) => m.kind === "Consumo" && Date.now() - new Date(m.created_at).getTime() < 30 * 86400000).length;
+  const done = donations.filter((d) => d.status === "Recebida").length;
+  const weeks = weeklyTotals(movements, ["Consumo", "Doação"], 4);
+  const goalWeek = Math.max(1, profile.monthly_goal / 4);
   return (
     <>
       <section className="hero-row page-hero"><div><p className="eyebrow">MEU IMPACTO</p><h1>Pequenas escolhas, grande diferença.</h1><p className="hero-copy">Acompanhe seus hábitos de aproveitamento sem métricas de lucro.</p></div></section>
-      <section className="impact-personal-grid"><article className="impact-highlight"><Leaf size={30} /><small>ALIMENTOS APROVEITADOS</small><strong>18,6 kg</strong><p>estimativa baseada nos registros deste mês</p></article><article className="panel"><span className="icon-box lemon"><ChefHat size={20} /></span><strong>16</strong><p>receitas preparadas</p></article><article className="panel"><span className="icon-box sage"><HandHeart size={20} /></span><strong>2</strong><p>doações concluídas</p></article></section>
-      <section className="panel impact-journey"><div className="panel-head"><div><h2>Jornada do mês</h2><p>Seu progresso de aproveitamento</p></div></div><div className="journey-weeks">{[62,74,68,91].map((value,index) => <div key={index}><span>S{index+1}</span><div><i style={{height:`${value}%`}} /></div><strong>{value}%</strong></div>)}</div></section>
+      <section className="impact-personal-grid"><article className="impact-highlight"><Leaf size={30} /><small>ALIMENTOS APROVEITADOS</small><strong>{fmtNumber(used)} un/kg</strong><p>com base nos seus registros dos últimos 30 dias</p></article><article className="panel"><span className="icon-box lemon"><ChefHat size={20} /></span><strong>{meals}</strong><p>usos registrados</p></article><article className="panel"><span className="icon-box sage"><HandHeart size={20} /></span><strong>{done}</strong><p>doações concluídas</p></article></section>
+      <section className="panel impact-journey"><div className="panel-head"><div><h2>Jornada do mês</h2><p>Progresso semanal em relação à sua meta de {profile.monthly_goal} itens por mês</p></div></div><div className="journey-weeks">{weeks.map((value,index) => { const pct = Math.min(100, Math.round((value / goalWeek) * 100)); return <div key={index}><span>S{index+1}</span><div><i style={{height:`${Math.max(4, pct)}%`, animationDelay: `${index * 80}ms`}} /></div><strong>{pct}%</strong></div>; })}</div></section>
     </>
   );
 }
 
-function AnalyticsPage({ notify }: { notify: (message: string) => void }) {
-  const periods = ["19 set — 19 out", "Últimos 90 dias", "Ano de 2026"];
+function AnalyticsPage({ notify, movements, lots }: Shared) {
+  const periods = [{ label: "Últimos 30 dias", days: 30 }, { label: "Últimos 90 dias", days: 90 }, { label: "Últimos 365 dias", days: 365 }];
   const [period, setPeriod] = useState(0);
+  const days = periods[period]!.days;
+  const loss = sumWhere(movements, ["Perda"], days);
+  const lossValue = sumWhere(movements, ["Perda"], days, "value");
+  const out = sumWhere(movements, ["Consumo", "Doação", "Perda"], days);
+  const rate = out ? (loss / out) * 100 : 0;
+  const saved = sumWhere(movements, ["Consumo", "Doação"], days, "value");
+  const withCost = lots.length ? (lots.filter((l) => l.unitCost > 0).length / lots.length) * 100 : 0;
+  const weekly = weeklyTotals(movements, ["Perda"], 6);
+  const maxW = Math.max(1, ...weekly);
+  const pts = weekly.map((v, i) => [Math.round((i / 5) * 700), Math.round(210 - (v / maxW) * 180)] as const);
+  const line = pts.map(([x, y], i) => `${i ? "L" : "M"}${x},${y}`).join(" ");
+  const since = Date.now() - days * 86400000;
+  const byCat = new Map<string, number>();
+  movements.filter((m) => m.kind === "Perda" && new Date(m.created_at).getTime() >= since).forEach((m) => byCat.set(m.category || "Outros", (byCat.get(m.category || "Outros") ?? 0) + Number(m.quantity)));
+  const cats = [...byCat.entries()].sort((a, b) => b[1] - a[1]);
+  const catTotal = cats.reduce((a, [, v]) => a + v, 0) || 1;
+  const exportCsv = () => {
+    const rows = ["Data,Tipo,Item,Categoria,Quantidade,Unidade,Valor,Motivo", ...movements.map((m) => `${m.created_at},${m.kind},"${m.lot_name}",${m.category},${m.quantity},${m.unit},${m.value},"${m.reason}"`)];
+    const link = document.createElement("a");
+    const url = URL.createObjectURL(new Blob([rows.join("\n")], { type: "text/csv;charset=utf-8" }));
+    link.href = url; link.download = "movimentacoes-alimentia.csv"; link.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 0);
+    notify("Relatório de movimentações exportado.");
+  };
   return (
     <>
-      <section className="hero-row page-hero"><div><p className="eyebrow">DESEMPENHO</p><h1>Análises e impacto</h1><p className="hero-copy">Indicadores operacionais para decisões baseadas em evidências.</p></div><button className="btn btn-secondary" onClick={() => { const next = (period + 1) % periods.length; setPeriod(next); notify(`Período alterado para ${periods[next]}.`); }}><CalendarDays size={17} /> {periods[period]} <ChevronDown size={14} /></button></section>
-      <section className="metric-grid"><article className="metric-card"><p>Taxa de descarte</p><strong>3,8%</strong><small className="positive">↓ 1,2 p.p. no período</small></article><article className="metric-card"><p>Perda registrada</p><strong>24,8 kg</strong><small>R$ 684 em custo cadastrado</small></article><article className="metric-card"><p>Receitas aceitas</p><strong>78%</strong><small>14 de 18 avaliadas</small></article><article className="metric-card"><p>Cobertura de cadastro</p><strong>96,4%</strong><small>Meta do piloto: 95%</small></article></section>
+      <section className="hero-row page-hero"><div><p className="eyebrow">DESEMPENHO</p><h1>Análises e impacto</h1><p className="hero-copy">Indicadores calculados a partir das suas movimentações.</p></div><div className="hero-actions"><button className="btn btn-secondary" onClick={exportCsv}><Download size={17} /> Exportar</button><button className="btn btn-secondary" onClick={() => { const next = (period + 1) % periods.length; setPeriod(next); notify(`Período alterado para ${periods[next]!.label}.`); }}><CalendarDays size={17} /> {periods[period]!.label} <ChevronDown size={14} /></button></div></section>
+      <section className="metric-grid"><article className="metric-card"><p>Taxa de descarte</p><strong>{fmtNumber(rate)}%</strong><small>das saídas registradas</small></article><article className="metric-card"><p>Perda registrada</p><strong>{fmtNumber(loss)} un/kg</strong><small>{fmtMoney(lossValue)} em custo cadastrado</small></article><article className="metric-card"><p>Valor preservado</p><strong>{fmtMoney(saved)}</strong><small>consumo e doações</small></article><article className="metric-card"><p>Cobertura de custo</p><strong>{fmtNumber(withCost)}%</strong><small>lotes com custo informado</small></article></section>
       <section className="analytics-grid">
-        <article className="panel main-analytics"><div className="panel-head"><div><h2>Evolução de perdas</h2><p>Quilos descartados por semana</p></div><span className="trend up">18% de redução</span></div><div className="line-chart"><div className="y-labels"><span>12kg</span><span>8kg</span><span>4kg</span><span>0</span></div><svg viewBox="0 0 700 230" preserveAspectRatio="none"><defs><linearGradient id="area" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="var(--green)" stopOpacity=".22" /><stop offset="100%" stopColor="var(--green)" stopOpacity="0" /></linearGradient></defs><path className="area" d="M0,42 C80,55 110,98 180,90 S280,75 350,125 S450,150 520,143 S630,175 700,185 L700,230 L0,230Z" /><path className="line" d="M0,42 C80,55 110,98 180,90 S280,75 350,125 S450,150 520,143 S630,175 700,185" /><g>{[[0,42],[180,90],[350,125],[520,143],[700,185]].map(([x,y]) => <circle key={x} cx={x} cy={y} r="5" />)}</g></svg><div className="x-labels"><span>S1</span><span>S2</span><span>S3</span><span>S4</span><span>S5</span><span>S6</span></div></div></article>
-        <article className="panel category-card"><h2>Perdas por categoria</h2><p>Participação no período</p>{[["Hortifruti", 42, "red"],["Laticínios", 26, "orange"],["Proteínas", 18, "green"],["Outros", 14, "muted"]].map(([name, val, tone]) => <div className="category-row" key={name}><div><span>{name}</span><b>{val}%</b></div><MiniBar value={val as number} tone={tone === "red" ? "red" : tone === "orange" ? "orange" : "green"} /></div>)}</article>
+        <article className="panel main-analytics"><div className="panel-head"><div><h2>Evolução de perdas</h2><p>Quantidade descartada por semana</p></div></div><div className="line-chart"><div className="y-labels"><span>{fmtNumber(maxW)}</span><span>{fmtNumber(maxW * 0.66)}</span><span>{fmtNumber(maxW * 0.33)}</span><span>0</span></div><svg viewBox="0 0 700 230" preserveAspectRatio="none"><defs><linearGradient id="area" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="var(--green)" stopOpacity=".22" /><stop offset="100%" stopColor="var(--green)" stopOpacity="0" /></linearGradient></defs><path className="area" d={`${line} L700,230 L0,230Z`} /><path className="line draw" d={line} /><g>{pts.map(([x,y]) => <circle key={x} cx={x} cy={y} r="5" />)}</g></svg><div className="x-labels"><span>S1</span><span>S2</span><span>S3</span><span>S4</span><span>S5</span><span>S6</span></div></div></article>
+        <article className="panel category-card"><h2>Perdas por categoria</h2><p>Participação no período</p>{cats.map(([name, val], i) => { const pct = Math.round((val / catTotal) * 100); return <div className="category-row" key={name}><div><span>{name}</span><b>{pct}%</b></div><MiniBar value={pct} tone={i === 0 ? "red" : i === 1 ? "orange" : "green"} /></div>; })}{!cats.length && <div className="empty-state"><Check size={22} /><span>Nenhuma perda registrada no período.</span></div>}</article>
       </section>
-      <section className="panel methodology"><CircleHelp size={18} /><div><strong>Sobre as estimativas</strong><p>Valor preservado e desperdício evitado são indicadores operacionais baseados em baixas registradas, custo cadastrado e ações realizadas. Não representam benefício fiscal ou causalidade comprovada.</p></div></section>
+      <section className="panel methodology"><CircleHelp size={18} /><div><strong>Sobre as estimativas</strong><p>Valor preservado e perdas são calculados a partir das baixas registradas e do custo cadastrado em cada lote. Não representam benefício fiscal ou causalidade comprovada.</p></div></section>
     </>
   );
 }
 
-function GenericPage({ page, notify }: { page: Page; notify: (message: string) => void }) {
-  const isHistory = page === "Histórico";
+function HistoryPage({ movements, donations }: Shared) {
+  const [kind, setKind] = useState("Todos");
+  const [query, setQuery] = useState("");
+  const entries = [
+    ...movements.map((m) => ({ id: m.id, at: m.created_at, kind: m.kind, title: `${m.kind} · ${m.lot_name}`, detail: `${m.kind === "Entrada" ? "+" : "−"}${fmtNumber(Number(m.quantity))} ${m.unit}${m.reason ? ` · ${m.reason}` : ""}${m.note ? ` · ${m.note}` : ""}` })),
+    ...donations.map((d) => ({ id: d.id, at: d.created_at, kind: "Doação", title: `Doação registrada · ${d.title}`, detail: `${d.institution} · ${d.status}` })),
+  ].sort((a, b) => b.at.localeCompare(a.at)).filter((e) => (kind === "Todos" || e.kind === kind) && e.title.toLowerCase().includes(query.toLowerCase()));
   return (
     <>
-      <section className="hero-row page-hero"><div><p className="eyebrow">{isHistory ? "RASTREABILIDADE" : "PREFERÊNCIAS"}</p><h1>{page}</h1><p className="hero-copy">{isHistory ? "Registro auditável de todas as operações sensíveis." : "Personalize regras, acesso e funcionamento do estabelecimento."}</p></div></section>
+      <section className="hero-row page-hero"><div><p className="eyebrow">RASTREABILIDADE</p><h1>Histórico</h1><p className="hero-copy">Registro de todas as entradas, baixas e doações da sua conta.</p></div></section>
       <section className="panel generic-panel">
-        {isHistory ? ["Consumo registrado · Tomate italiano · −4,5 kg", "Lote adicionado · Creme de leite · +24 un", "Receita aprovada · Risoto cremoso · Chef André", "Alerta resolvido · Queijo minas · Marina Costa", "Ajuste de inventário · Arroz arbóreo · +2,0 kg"].map((item, i) => <div className="history-row" key={item}><span className="timeline-dot" /><div><strong>{item.split(" · ")[0]}</strong><p>{item.split(" · ").slice(1).join(" · ")}</p></div><small>Hoje, {9 + i}:2{i}</small></div>) : ["Perfil e localização", "Prazos de alerta por categoria", "Usuários e permissões", "Notificações por e-mail", "Privacidade e retenção de dados"].map((item, i) => <div className="setting-row" key={item}><span className="icon-box sage">{i === 2 ? <UserRound size={18} /> : <Settings size={18} />}</span><div><strong>{item}</strong><p>{i === 0 ? "Dados do perfil · América/São_Paulo" : "Configuração ativa e auditável"}</p></div><button className="text-btn" onClick={() => notify(`${item}: edição aberta no protótipo.`)}>Editar <ArrowRight size={15} /></button></div>)}
+        <div className="table-toolbar"><label className="search-box"><Search size={18} /><input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Buscar no histórico..." /></label><div className="filter-group">{["Todos", "Entrada", "Consumo", "Perda", "Ajuste", "Doação"].map((k) => <button key={k} className={kind === k ? "active" : ""} onClick={() => setKind(k)}>{k}</button>)}</div></div>
+        {entries.map((e, i) => <div className="history-row" key={e.id} style={{ animationDelay: `${Math.min(i, 12) * 35}ms` }}><span className="timeline-dot" /><div><strong>{e.title}</strong><p>{e.detail}</p></div><small>{new Date(e.at).toLocaleString("pt-BR", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" })}</small></div>)}
+        {!entries.length && <div className="empty-state"><History size={26} /><strong>Nada por aqui ainda</strong><span>As movimentações aparecerão conforme você usar a plataforma.</span></div>}
       </section>
+    </>
+  );
+}
+
+function SettingsPage({ profile, notify, theme, onToggleTheme, onSignOut }: Shared & { theme: string; onToggleTheme: () => void; onSignOut: () => void }) {
+  const update = useUpdateProfile();
+  const [email, setEmail] = useState("");
+  useEffect(() => { supabase.auth.getUser().then(({ data }) => setEmail(data.user?.email ?? "")); }, []);
+  const save = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const f = new FormData(event.currentTarget);
+    const critical = Math.max(0, Math.min(30, Number(f.get("critical_days"))));
+    const warning = Math.max(critical + 1, Math.min(60, Number(f.get("warning_days"))));
+    update.mutate({
+      display_name: String(f.get("display_name") || "").trim(),
+      org_name: String(f.get("org_name") || "").trim(),
+      account_type: f.get("account_type") === "business" ? "business" : "personal",
+      critical_days: critical,
+      warning_days: warning,
+      monthly_goal: Math.max(1, Number(f.get("monthly_goal")) || 25),
+      email_notifications: f.get("email_notifications") === "on",
+    }, { onSuccess: () => notify("Configurações salvas."), onError: () => notify("Não foi possível salvar agora.") });
+  };
+  return (
+    <>
+      <section className="hero-row page-hero"><div><p className="eyebrow">PREFERÊNCIAS</p><h1>Configurações</h1><p className="hero-copy">Personalize seu perfil, prazos de alerta e a forma de usar a AlimentIA.</p></div></section>
+      <form className="settings-grid" onSubmit={save} key={profile.updated_at}>
+        <section className="panel settings-card"><div className="panel-head"><div><h2><UserRound size={18} /> Perfil</h2><p>{email}</p></div></div>
+          <div className="form-grid"><label className="wide">Seu nome<input name="display_name" defaultValue={profile.display_name} maxLength={80} /></label><label className="wide">Nome da casa ou do estabelecimento<input name="org_name" defaultValue={profile.org_name} maxLength={80} placeholder="Ex.: Casa da Marina" /></label><label className="wide">Tipo de conta<select name="account_type" defaultValue={profile.account_type}><option value="personal">Pessoa física · minha casa</option><option value="business">Corporativo · meu negócio</option></select></label></div>
+        </section>
+        <section className="panel settings-card"><div className="panel-head"><div><h2><Bell size={18} /> Alertas e metas</h2><p>Defina quando um alimento entra em atenção.</p></div></div>
+          <div className="form-grid"><label>Crítico até (dias)<input name="critical_days" type="number" min={0} max={30} defaultValue={profile.critical_days} /></label><label>Atenção até (dias)<input name="warning_days" type="number" min={1} max={60} defaultValue={profile.warning_days} /></label><label className="wide">Meta mensal de itens aproveitados<input name="monthly_goal" type="number" min={1} max={10000} defaultValue={profile.monthly_goal} /></label></div>
+          <label className="safety-check"><input name="email_notifications" type="checkbox" defaultChecked={profile.email_notifications} /><span>Quero receber lembretes por e-mail quando algo estiver perto de vencer.</span></label>
+        </section>
+        <section className="panel settings-card"><div className="panel-head"><div><h2><Settings size={18} /> Aparência e conta</h2><p>Tema e sessão</p></div></div>
+          <div className="settings-actions"><button type="button" className="btn btn-secondary" onClick={onToggleTheme}>{theme === "dark" ? <Sun size={16} /> : <Moon size={16} />} Tema {theme === "dark" ? "claro" : "escuro"}</button><button type="button" className="btn btn-secondary" onClick={onSignOut}><LogOut size={16} /> Sair da conta</button></div>
+        </section>
+        <div className="settings-save"><button className="btn btn-primary" disabled={update.isPending} type="submit">{update.isPending ? "Salvando..." : "Salvar configurações"} <Check size={16} /></button></div>
+      </form>
     </>
   );
 }
 
 type AccountType = "personal" | "business";
-type Theme = "light" | "dark";
-
-function LoginPage({ onLogin, theme, onToggleTheme }: { onLogin: (type: AccountType) => void; theme: Theme; onToggleTheme: () => void }) {
-  const [accountType, setAccountType] = useState<AccountType>("personal");
-  const [showPassword, setShowPassword] = useState(false);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
-  const [identifier, setIdentifier] = useState("");
-  const [password, setPassword] = useState("");
-
-  const fillDemo = () => {
-    setIdentifier(accountType === "personal" ? "marina@alimentia.com" : "gestao@bistroaurora.com");
-    setPassword("alimentia2026");
-    setError("");
-    setNotice("Acesso demonstrativo preenchido. Clique em “Entrar na AlimentIA”.");
-  };
-
-  const submit = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    if (!identifier.trim() || password.length < 4) {
-      setError("Preencha seu acesso e uma senha com pelo menos 4 caracteres.");
-      return;
-    }
-    setLoading(true);
-    setError("");
-    window.setTimeout(() => {
-      setLoading(false);
-      onLogin(accountType);
-    }, 650);
-  };
-
-  return (
-    <div className="login-page">
-      <button className="login-theme-toggle" onClick={onToggleTheme} aria-label={theme === "dark" ? "Ativar tema claro" : "Ativar tema escuro"} title={theme === "dark" ? "Tema claro" : "Tema escuro"}>
-        {theme === "dark" ? <Sun size={18} /> : <Moon size={18} />}
-      </button>
-      <section className="login-showcase">
-        <div className="login-brand">
-          <img src={logoAsset.url} alt="AlimentIA — Revolução inteligente na redução do desperdício alimentar" />
-        </div>
-        <div className="showcase-content">
-          <span className="showcase-kicker"><Sparkles size={14} /> INTELIGÊNCIA QUE ALIMENTA O FUTURO</span>
-          <h1>Menos desperdício.<br /><em>Mais propósito.</em></h1>
-          <p>Organize seus alimentos, receba alertas no momento certo e transforme o que você já tem em novas possibilidades.</p>
-          <div className="login-benefits">
-            <div><span><Bell size={18} /></span><div><strong>Alertas inteligentes</strong><small>Antes que seus alimentos vençam</small></div></div>
-            <div><span><ChefHat size={18} /></span><div><strong>Receitas com IA</strong><small>Sugestões para aproveitar melhor</small></div></div>
-            <div><span><Leaf size={18} /></span><div><strong>Impacto positivo</strong><small>Economia para você e para o planeta</small></div></div>
-          </div>
-        </div>
-        <div className="showcase-orbit orbit-one" />
-        <div className="showcase-orbit orbit-two" />
-        <p className="showcase-footer">Tecnologia brasileira contra o desperdício alimentar.</p>
-      </section>
-
-      <section className="login-access">
-        <div className="login-card">
-          <div className="mobile-login-logo"><img src={logoAsset.url} alt="AlimentIA" /></div>
-          <div className="login-heading">
-            <span className="welcome-icon"><Leaf size={20} /></span>
-            <div><small>BEM-VINDO À ALIMENTIA</small><h2>Acesse sua conta</h2></div>
-          </div>
-          <p className="login-intro">Escolha seu perfil e continue cuidando melhor dos seus alimentos.</p>
-
-          <div className="account-switch" role="tablist" aria-label="Tipo de acesso">
-            <button className={accountType === "personal" ? "active" : ""} onClick={() => { setAccountType("personal"); setIdentifier(""); setError(""); setNotice(""); }} type="button"><User size={17} /><span>Pessoa física<small>Minha casa</small></span></button>
-            <button className={accountType === "business" ? "active" : ""} onClick={() => { setAccountType("business"); setIdentifier(""); setError(""); setNotice(""); }} type="button"><Building2 size={17} /><span>Corporativo<small>Meu negócio</small></span></button>
-          </div>
-
-          <form className="login-form" onSubmit={submit}>
-            <label>{accountType === "personal" ? "E-mail ou CPF" : "E-mail corporativo"}
-              <div className="login-input"><Mail size={17} /><input value={identifier} onChange={(event) => setIdentifier(event.target.value)} autoComplete="username" placeholder={accountType === "personal" ? "seuemail@exemplo.com" : "voce@suaempresa.com"} /></div>
-            </label>
-            <label>Senha
-              <div className="login-input"><LockKeyhole size={17} /><input value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="current-password" type={showPassword ? "text" : "password"} placeholder="Digite sua senha" /><button type="button" aria-label={showPassword ? "Ocultar senha" : "Exibir senha"} onClick={() => setShowPassword(!showPassword)}>{showPassword ? <EyeOff size={17} /> : <Eye size={17} />}</button></div>
-            </label>
-            <div className="login-options"><label><input type="checkbox" defaultChecked /><span>Lembrar de mim</span></label><button type="button" onClick={() => { setError(""); setNotice("Fluxo de recuperação iniciado. Em produção, enviaremos instruções ao e-mail cadastrado."); }}>Esqueci minha senha</button></div>
-            {error && <div className="login-error"><AlertCircle size={15} />{error}</div>}
-            {notice && <div className="login-notice"><CheckCircle2 size={15} />{notice}</div>}
-            <button className="login-submit" disabled={loading} type="submit">{loading ? <><span className="spinner" /> Entrando...</> : <>Entrar na AlimentIA <ArrowRight size={17} /></>}</button>
-          </form>
-
-          <div className="demo-access"><div><span>ACESSO DE PROTOTIPAÇÃO</span><i /></div><p>Use um perfil pronto para conhecer a plataforma.</p><button onClick={fillDemo}><Sparkles size={15} /> Preencher acesso demonstrativo</button></div>
-          <p className="signup-copy">Ainda não tem uma conta? <button onClick={() => { setError(""); setNotice(`Cadastro ${accountType === "personal" ? "pessoal" : "corporativo"} iniciado no protótipo.`); }}>Criar conta gratuita</button></p>
-          <div className="security-copy"><LockKeyhole size={13} /> Ambiente seguro · Seus dados são protegidos pela LGPD</div>
-        </div>
-      </section>
-    </div>
-  );
-}
 
 export default function App() {
-  const [accountType, setAccountType] = useState<AccountType | null>(null);
-  const [theme, setTheme] = useState<Theme>("light");
-  const themeLoaded = useRef(false);
-  useEffect(() => {
-    let initial: Theme = window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
-    try {
-      const saved = window.localStorage.getItem("alimentia-theme");
-      if (saved === "light" || saved === "dark") initial = saved;
-    } catch {
-      // Storage can be unavailable in privacy-restricted browsers.
-    }
-    themeLoaded.current = true;
-    setTheme(initial);
-  }, []);
+  const routerNavigate = useNavigate();
+  const queryClient = useQueryClient();
+  const { theme, toggleTheme } = useTheme();
+  const profileQuery = useProfile();
+  const lotsQuery = useLots();
+  const movementsQuery = useMovements();
+  const donationsQuery = useDonations();
+  const addLotMutation = useAddLot();
+  const moveMutation = useRegisterMove();
+  const sample = useAddSampleLots();
   const [page, setPage] = useState<Page>("Visão geral");
-  const [lots, setLots] = useState<Lot[]>(seedLots);
+  const [pageKey, setPageKey] = useState(0);
   const [modal, setModal] = useState<"lot" | "move" | null>(null);
   const [selectedLot, setSelectedLot] = useState<Lot | null>(null);
   const [toast, setToast] = useState("");
@@ -996,51 +1064,73 @@ export default function App() {
     if (toastTimer.current) window.clearTimeout(toastTimer.current);
     toastTimer.current = window.setTimeout(() => { setToast(""); toastTimer.current = null; }, 3200);
   };
-  const navigate = (target: Page) => { setPage(target); setSidebarOpen(false); setGlobalQuery(""); setHelpOpen(false); setContextOpen(false); window.scrollTo({ top: 0, behavior: "smooth" }); };
+  const navigate = (target: Page) => { setPage(target); setPageKey((k) => k + 1); setSidebarOpen(false); setGlobalQuery(""); setHelpOpen(false); setContextOpen(false); window.scrollTo({ top: 0, behavior: "smooth" }); };
   const move = (lot: Lot) => { setSelectedLot(lot); setModal("move"); };
-  const activeAccount: AccountType = accountType ?? "personal";
-  const toggleTheme = () => setTheme(current => current === "light" ? "dark" : "light");
+  const signOut = async () => {
+    await queryClient.cancelQueries();
+    queryClient.clear();
+    await supabase.auth.signOut();
+    routerNavigate({ to: "/auth", replace: true });
+  };
 
-  useLayoutEffect(() => {
-    document.documentElement.dataset["theme"] = theme;
-    document.documentElement.style.colorScheme = theme;
-    if (!themeLoaded.current) return;
-    try {
-      window.localStorage.setItem("alimentia-theme", theme);
-    } catch {
-      // The visual preference still applies for the current session.
-    }
-  }, [theme]);
+  const profile = profileQuery.data;
+  const lots = useMemo(() => (lotsQuery.data ?? []).map((r) => toLot(r, profile)), [lotsQuery.data, profile]);
+  const movements = movementsQuery.data ?? [];
+  const donations = donationsQuery.data ?? [];
 
-  const pageContent = useMemo(() => {
-    if (page === "Visão geral") return activeAccount === "personal" ? <PersonalDashboard lots={lots} onNavigate={navigate} notify={notify} /> : <Dashboard lots={lots} onNewLot={() => setModal("lot")} onMove={move} onNavigate={navigate} notify={notify} />;
-    if (page === "Meus alimentos") return <PersonalFoods lots={lots} onNewLot={() => setModal("lot")} notify={notify} />;
-    if (page === "Estoque") return <Inventory lots={lots} onNewLot={() => setModal("lot")} onMove={move} notify={notify} />;
-    if (page === "Alertas") return <AlertsPage lots={lots} onMove={move} notify={notify} onNavigate={navigate} />;
-    if (page === "Receitas IA") return <RecipesPage notify={notify} accountType={activeAccount} />;
-    if (page === "Doações") return <DonationsPage accountType={activeAccount} notify={notify} />;
-    if (page === "Instituições") return <InstitutionsPage notify={notify} />;
+  if (profileQuery.isError) {
+    return <div className="app-loading"><AlertCircle size={28} /><strong>Não foi possível carregar sua conta.</strong><button className="btn btn-primary" onClick={() => profileQuery.refetch()}>Tentar novamente</button><button className="btn btn-secondary" onClick={signOut}>Sair</button></div>;
+  }
+  if (!profile || lotsQuery.isLoading) {
+    return <div className="app-loading"><img src={logoAsset.url} alt="AlimentIA" /><span className="loading-bar"><i /></span></div>;
+  }
+
+  const accountType: AccountType = profile.account_type === "business" ? "business" : "personal";
+  const shared: Shared = { lots, movements, donations, profile, onNavigate: navigate, notify, onNewLot: () => setModal("lot"), onMove: move, onSample: () => sample.mutate(accountType, { onSuccess: () => notify("Exemplos carregados."), onError: () => notify("Não foi possível carregar exemplos.") }), sampling: sample.isPending };
+  const alertCount = lots.filter((l) => l.status !== "Saudável").length;
+  const navItems = (accountType === "personal" ? personalNavItems : businessNavItems).map((item) => item.label === "Alertas" ? { ...item, count: alertCount || undefined } : item);
+  const searchResults = [...navItems, { label: "Configurações" as Page, icon: Settings }]
+    .filter((item, index, all) => all.findIndex(candidate => candidate.label === item.label) === index)
+    .filter(item => item.label.toLowerCase().includes(globalQuery.toLowerCase()));
+  const initials = (profile.display_name || "?").split(" ").filter(Boolean).slice(0, 2).map((w) => w[0]).join("").toUpperCase();
+  const orgName = profile.org_name || (accountType === "personal" ? `Casa de ${firstName(profile)}` : "Meu estabelecimento");
+  const orgInitials = orgName.split(" ").filter(Boolean).slice(0, 2).map((w) => w[0]).join("").toUpperCase();
+  const monthDone = sumWhere(movements, ["Consumo", "Doação"], 30, "quantity");
+  const monthCount = movements.filter((m) => (m.kind === "Consumo" || m.kind === "Doação") && Date.now() - new Date(m.created_at).getTime() < 30 * 86400000).length;
+  const goalPct = Math.min(100, Math.round((monthCount / Math.max(1, profile.monthly_goal)) * 100));
+
+  const renderPage = () => {
+    if (page === "Visão geral") return accountType === "personal" ? <PersonalDashboard {...shared} /> : <Dashboard {...shared} />;
+    if (page === "Meus alimentos") return <PersonalFoods {...shared} />;
+    if (page === "Estoque") return <Inventory {...shared} />;
+    if (page === "Alertas") return <AlertsPage {...shared} />;
+    if (page === "Receitas IA") return <VerifiedRecipes notify={notify} accountType={accountType} lots={lots} />;
+    if (page === "Doações") return <DonationsPage accountType={accountType} notify={notify} donations={donations} lots={lots} />;
+    if (page === "Instituições") return <InstitutionsPage notify={notify} onNavigate={navigate} />;
     if (page === "Benefícios fiscais") return <TaxBenefitsPage notify={notify} />;
-    if (page === "Impacto") return <PersonalImpact />;
-    if (page === "Análises") return <AnalyticsPage notify={notify} />;
-    return <GenericPage page={page} notify={notify} />;
-  }, [page, lots, activeAccount]);
+    if (page === "Impacto") return <PersonalImpact {...shared} />;
+    if (page === "Análises") return <AnalyticsPage {...shared} />;
+    if (page === "Histórico") return <HistoryPage {...shared} />;
+    return <SettingsPage {...shared} theme={theme} onToggleTheme={toggleTheme} onSignOut={signOut} />;
+  };
 
   const addLot = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
-    const name = String(form.get("product") || "Novo produto");
-    const qty = Number(form.get("quantity") || 0);
-    const expiryValue = String(form.get("expiry"));
-    const expiryDate = new Date(`${expiryValue}T12:00:00`);
-    const today = new Date();
-    today.setHours(12, 0, 0, 0);
-    const days = Math.round((expiryDate.getTime() - today.getTime()) / 86400000);
-    const status: Status = days <= 2 ? "Crítico" : days <= 7 ? "Atenção" : "Saudável";
-    const expiry = days < 0 ? "Vencido" : days === 0 ? "Hoje" : days === 1 ? "Amanhã" : `Em ${days} dias`;
-    const newLot: Lot = { id: `LT-0${290 + lots.length}`, name, category: String(form.get("category")), quantity: qty, unit: String(form.get("unit")), expiry, days, location: String(form.get("location")), status, risk: days <= 2 ? 82 : days <= 7 ? 48 : 12, initials: name.slice(0, 2).toUpperCase(), color: "zucchini" };
-    setLots([newLot, ...lots]);
-    setModal(null); notify(`${name} adicionado com sucesso.`);
+    const name = String(form.get("product") || "").trim();
+    addLotMutation.mutate({
+      name,
+      category: String(form.get("category")),
+      quantity: Number(form.get("quantity") || 0),
+      unit: String(form.get("unit")),
+      expiry_date: String(form.get("expiry")),
+      location: String(form.get("location")),
+      code: String(form.get("code") || "").trim() || undefined,
+      unit_cost: Number(form.get("unit_cost") || 0),
+    }, {
+      onSuccess: () => { setModal(null); notify(`${name} adicionado com sucesso.`); },
+      onError: () => notify("Não foi possível salvar. Confira os campos."),
+    });
   };
 
   const registerMove = (event: FormEvent<HTMLFormElement>) => {
@@ -1048,59 +1138,55 @@ export default function App() {
     if (!selectedLot) return;
     const form = new FormData(event.currentTarget);
     const qty = Number(form.get("quantity") || 0);
-    if (qty > selectedLot.quantity) { notify("A quantidade não pode superar o saldo disponível."); return; }
-    setLots(lots.map(lot => lot.id === selectedLot.id ? { ...lot, quantity: Number((lot.quantity - qty).toFixed(2)) } : lot));
-    setModal(null); notify(`Baixa de ${qty} ${selectedLot.unit} registrada.`);
+    const kind = String(form.get("type")) as "Consumo" | "Perda" | "Ajuste" | "Doação";
+    moveMutation.mutate({ lot: selectedLot, kind, quantity: qty, reason: String(form.get("reason") || ""), note: String(form.get("note") || "") }, {
+      onSuccess: () => { setModal(null); notify(`${kind} de ${qty} ${selectedLot.unit} registrado.`); },
+      onError: (e) => notify(e instanceof Error ? e.message : "Não foi possível registrar."),
+    });
   };
 
-  if (!accountType) {
-    return <LoginPage onLogin={(type) => { setAccountType(type); setPage("Visão geral"); }} theme={theme} onToggleTheme={toggleTheme} />;
-  }
-  const navItems = accountType === "personal" ? personalNavItems : businessNavItems;
-  const searchResults = [...navItems, { label: "Configurações" as Page, icon: Settings }]
-    .filter((item, index, all) => all.findIndex(candidate => candidate.label === item.label) === index)
-    .filter(item => item.label.toLowerCase().includes(globalQuery.toLowerCase()));
+  const personal = accountType === "personal";
 
   return (
     <div className="app-shell">
-      <button className="mobile-menu" onClick={() => setSidebarOpen(true)}><Menu size={22} /></button>
+      <button className="mobile-menu" aria-label="Abrir menu" onClick={() => setSidebarOpen(true)}><Menu size={22} /></button>
       <aside className={`sidebar ${sidebarOpen ? "open" : ""}`}>
-        <button className="sidebar-close" onClick={() => setSidebarOpen(false)}><X size={20} /></button>
-        <div className="brand" onClick={() => navigate("Visão geral")}><img src={logoAsset.url} alt="AlimentIA" /></div>
+        <button className="sidebar-close" aria-label="Fechar menu" onClick={() => setSidebarOpen(false)}><X size={20} /></button>
+        <button className="brand" onClick={() => navigate("Visão geral")}><img src={logoAsset.url} alt="AlimentIA" /></button>
         <div className="context-menu-wrap">
-          <button className="location-card" onClick={() => setContextOpen(!contextOpen)} aria-expanded={contextOpen}><span className="location-logo">{accountType === "personal" ? "MC" : "BA"}</span><div><small>{accountType === "personal" ? "PERFIL PESSOAL" : "ESTABELECIMENTO"}</small><strong>{accountType === "personal" ? "Casa da Marina" : "Bistrô Aurora"}</strong></div><ChevronDown size={15} /></button>
-          {contextOpen && <div className="context-menu"><button onClick={() => navigate("Configurações")}><Settings size={15} /> Gerenciar perfil</button><button onClick={() => { setContextOpen(false); notify(accountType === "personal" ? "Você está usando o perfil Casa da Marina." : "Você está usando o estabelecimento Bistrô Aurora."); }}><BadgeCheck size={15} /> Ver contexto atual</button><button onClick={() => { setPage("Visão geral"); setAccountType(null); }}><LogOut size={15} /> Trocar de acesso</button></div>}
+          <button className="location-card" onClick={() => setContextOpen(!contextOpen)} aria-expanded={contextOpen}><span className="location-logo">{orgInitials}</span><div><small>{personal ? "PERFIL PESSOAL" : "ESTABELECIMENTO"}</small><strong>{orgName}</strong></div><ChevronDown size={15} /></button>
+          {contextOpen && <div className="context-menu"><button onClick={() => navigate("Configurações")}><Settings size={15} /> Gerenciar perfil</button><button onClick={() => navigate("Histórico")}><History size={15} /> Ver histórico</button><button onClick={signOut}><LogOut size={15} /> Sair da conta</button></div>}
         </div>
         <nav>
-          <span className="nav-caption">{accountType === "personal" ? "MINHA ROTINA" : "OPERAÇÃO"}</span>
-          {navItems.map(item => <button className={page === item.label ? "active" : ""} onClick={() => navigate(item.label)} key={item.label}><item.icon size={18} /><span>{item.label}</span>{item.count && <b>{item.count}</b>}</button>)}
+          <span className="nav-caption">{personal ? "MINHA ROTINA" : "OPERAÇÃO"}</span>
+          {navItems.map((item, i) => <button style={{ animationDelay: `${i * 40}ms` }} className={page === item.label ? "active" : ""} onClick={() => navigate(item.label)} key={item.label}><item.icon size={18} /><span>{item.label}</span>{item.count ? <b>{item.count}</b> : null}</button>)}
           <span className="nav-caption second">SISTEMA</span>
           <button className={page === "Configurações" ? "active" : ""} onClick={() => navigate("Configurações")}><Settings size={18} /><span>Configurações</span></button>
         </nav>
         <div className="sidebar-bottom">
-          <div className="pilot-progress"><div><span>{accountType === "personal" ? "META DO MÊS" : "PILOTO · SEMANA 6"}</span><strong>72%</strong></div><MiniBar value={72} /><small>{accountType === "personal" ? "18 de 25 alimentos aproveitados" : "8 de 11 metas acompanhadas"}</small></div>
-          <button className="user-card" onClick={() => { setPage("Visão geral"); setAccountType(null); }} title="Sair da conta"><span className="avatar">MC</span><div><strong>Marina Costa</strong><small>{accountType === "personal" ? "Conta pessoal" : "Administradora"}</small></div><LogOut size={17} /></button>
+          <button className="pilot-progress" onClick={() => navigate(personal ? "Impacto" : "Análises")}><div><span>META DO MÊS</span><strong>{goalPct}%</strong></div><MiniBar value={goalPct} /><small>{monthCount} de {profile.monthly_goal} itens aproveitados · {fmtNumber(monthDone)} un/kg</small></button>
+          <button className="user-card" onClick={signOut} title="Sair da conta"><span className="avatar">{initials}</span><div><strong>{profile.display_name || "Minha conta"}</strong><small>{personal ? "Conta pessoal" : "Conta corporativa"}</small></div><LogOut size={17} /></button>
         </div>
       </aside>
       {sidebarOpen && <div className="sidebar-backdrop" onClick={() => setSidebarOpen(false)} />}
       <main>
         <header className="topbar">
           <div className="global-search-wrap">
-            <label className="global-search"><Search size={17} /><input value={globalQuery} onChange={event => setGlobalQuery(event.target.value)} onKeyDown={event => { if (event.key === "Enter" && searchResults[0]) navigate(searchResults[0].label); }} placeholder={accountType === "personal" ? "Buscar receitas, doações ou impacto..." : "Buscar módulo ou ação..."} /></label>
+            <label className="global-search"><Search size={17} /><input value={globalQuery} onChange={event => setGlobalQuery(event.target.value)} onKeyDown={event => { if (event.key === "Enter" && searchResults[0]) navigate(searchResults[0].label); }} placeholder={personal ? "Buscar receitas, doações ou impacto..." : "Buscar módulo ou ação..."} /></label>
             {globalQuery && <div className="search-menu">{searchResults.length ? searchResults.map(item => <button key={item.label} onClick={() => navigate(item.label)}><item.icon size={16} /><span>{item.label}</span><ArrowRight size={14} /></button>) : <div><Search size={18} /><span>Nenhum menu encontrado</span></div>}</div>}
           </div>
-          <div className="top-actions"><span className="sync"><span /> Dados atualizados agora</span><button className="theme-toggle" aria-label={theme === "dark" ? "Ativar tema claro" : "Ativar tema escuro"} title={theme === "dark" ? "Tema claro" : "Tema escuro"} onClick={toggleTheme}>{theme === "dark" ? <Sun size={18} /> : <Moon size={18} />}</button><div className="help-wrap"><button aria-label="Ajuda" onClick={() => setHelpOpen(!helpOpen)} aria-expanded={helpOpen}><CircleHelp size={19} /></button>{helpOpen && <div className="help-menu"><strong>Como podemos ajudar?</strong><button onClick={() => navigate("Receitas IA")}><ChefHat size={15} /> Explorar receitas</button><button onClick={() => navigate("Doações")}><HandHeart size={15} /> Entender doações</button><button onClick={() => navigate("Configurações")}><Settings size={15} /> Abrir configurações</button></div>}</div><button className="notification" aria-label="Notificações" onClick={() => accountType === "business" ? navigate("Alertas") : notify("Você não tem novas notificações.")}><Bell size={19} />{accountType === "business" && <span />}</button></div>
+          <div className="top-actions"><span className="sync"><span /> {lotsQuery.isFetching ? "Sincronizando..." : "Dados sincronizados"}</span><button className="theme-toggle" aria-label={theme === "dark" ? "Ativar tema claro" : "Ativar tema escuro"} title={theme === "dark" ? "Tema claro" : "Tema escuro"} onClick={toggleTheme}>{theme === "dark" ? <Sun size={18} /> : <Moon size={18} />}</button><div className="help-wrap"><button aria-label="Ajuda" onClick={() => setHelpOpen(!helpOpen)} aria-expanded={helpOpen}><CircleHelp size={19} /></button>{helpOpen && <div className="help-menu"><strong>Como podemos ajudar?</strong><button onClick={() => navigate("Receitas IA")}><ChefHat size={15} /> Explorar receitas</button><button onClick={() => navigate("Doações")}><HandHeart size={15} /> Entender doações</button><button onClick={() => navigate("Configurações")}><Settings size={15} /> Abrir configurações</button></div>}</div><button className="notification" aria-label="Notificações" onClick={() => alertCount ? navigate(personal ? "Meus alimentos" : "Alertas") : notify("Você não tem novas notificações.")}><Bell size={19} />{alertCount > 0 && <span />}</button></div>
         </header>
-        <div className="content">{pageContent}</div>
-        <footer><span>aliment.ia · MVP 1.0 · {accountType === "personal" ? "Conta pessoal" : "Conta corporativa"}</span><span>IA sugere. Pessoas decidem.</span></footer>
+        <div className="content page-enter" key={`${page}-${pageKey}`}>{renderPage()}</div>
+        <footer><span>aliment.ia · MVP 1.0 · {personal ? "Conta pessoal" : "Conta corporativa"}</span><span>IA sugere. Pessoas decidem.</span></footer>
       </main>
 
       {modal && <div className="modal-backdrop" onMouseDown={() => setModal(null)}><div className="modal" onMouseDown={e => e.stopPropagation()}>
-        <div className="modal-head"><div><span className="icon-box sage">{modal === "lot" ? <Package size={20} /> : <ClipboardList size={20} />}</span><div><h2>{modal === "lot" ? (activeAccount === "personal" ? "Adicionar alimento" : "Cadastrar novo lote") : "Registrar movimentação"}</h2><p>{modal === "lot" ? (activeAccount === "personal" ? "Inclua o alimento para receber receitas e lembretes." : "Adicione os dados para iniciar o monitoramento.") : `${selectedLot?.name} · saldo ${selectedLot?.quantity} ${selectedLot?.unit}`}</p></div></div><button onClick={() => setModal(null)}><X size={20} /></button></div>
-        {modal === "lot" ? <form onSubmit={addLot}><div className="form-grid"><label className="wide">{activeAccount === "personal" ? "Alimento" : "Produto"}<span>*</span><input name="product" required placeholder="Ex.: Cenoura orgânica" /></label><label>Categoria<select name="category"><option>Hortifruti</option><option>Laticínios</option><option>Proteínas</option><option>Grãos</option></select></label>{activeAccount === "business" && <label>Código do lote<input name="code" placeholder="Gerado automaticamente" /></label>}<label>Quantidade<span>*</span><input name="quantity" required type="number" min="0.01" step="0.01" placeholder="0,00" /></label><label>Unidade<select name="unit"><option>kg</option><option>un</option><option>L</option><option>g</option></select></label><label>Validade<span>*</span><input name="expiry" required type="date" /></label><label>Onde está?<select name="location"><option>{activeAccount === "personal" ? "Geladeira" : "Câmara fria A"}</option><option>{activeAccount === "personal" ? "Freezer" : "Geladeira 02"}</option><option>{activeAccount === "personal" ? "Armário" : "Despensa A"}</option><option>{activeAccount === "personal" ? "Fruteira" : "Despensa B"}</option></select></label></div><div className="form-note"><AlertCircle size={16} /> A validade informada será usada para criar lembretes e priorizar receitas.</div><div className="modal-actions"><button type="button" className="btn btn-secondary" onClick={() => setModal(null)}>Cancelar</button><button className="btn btn-primary" type="submit">{activeAccount === "personal" ? "Adicionar alimento" : "Salvar lote"} <ArrowRight size={16} /></button></div></form> :
-        <form onSubmit={registerMove}><div className="movement-types">{["Consumo", "Perda", "Ajuste"].map((type, i) => <label key={type}><input type="radio" name="type" value={type} defaultChecked={i === 0} /><span>{type}</span></label>)}</div><div className="form-grid"><label>Quantidade<span>*</span><input name="quantity" required type="number" min="0.01" max={selectedLot?.quantity} step="0.01" placeholder="0,00" /></label><label>Unidade<input value={selectedLot?.unit || ""} disabled /></label><label className="wide">Motivo<span>*</span><select name="reason" required><option>Uso na produção</option><option>Validade expirada</option><option>Avaria / condição inadequada</option><option>Correção de inventário</option></select></label><label className="wide">Observação<textarea name="note" placeholder="Contexto opcional para auditoria" /></label></div><div className="modal-actions"><button type="button" className="btn btn-secondary" onClick={() => setModal(null)}>Cancelar</button><button className="btn btn-primary" type="submit">Confirmar movimentação</button></div></form>}
+        <div className="modal-head"><div><span className="icon-box sage">{modal === "lot" ? <Package size={20} /> : <ClipboardList size={20} />}</span><div><h2>{modal === "lot" ? (personal ? "Adicionar alimento" : "Cadastrar novo lote") : "Registrar movimentação"}</h2><p>{modal === "lot" ? (personal ? "Inclua o alimento para receber receitas e lembretes." : "Adicione os dados para iniciar o monitoramento.") : `${selectedLot?.name} · saldo ${fmtNumber(selectedLot?.quantity ?? 0)} ${selectedLot?.unit}`}</p></div></div><button aria-label="Fechar" onClick={() => setModal(null)}><X size={20} /></button></div>
+        {modal === "lot" ? <form onSubmit={addLot}><div className="form-grid"><label className="wide">{personal ? "Alimento" : "Produto"}<span>*</span><input name="product" required maxLength={80} placeholder="Ex.: Cenoura orgânica" /></label><label>Categoria<select name="category"><option>Hortifruti</option><option>Laticínios</option><option>Proteínas</option><option>Grãos</option><option>Padaria</option><option>Bebidas</option></select></label>{!personal && <label>Código do lote<input name="code" maxLength={20} placeholder="Gerado automaticamente" /></label>}<label>Quantidade<span>*</span><input name="quantity" required type="number" min="0.01" step="0.01" placeholder="0,00" /></label><label>Unidade<select name="unit"><option>kg</option><option>un</option><option>L</option><option>g</option></select></label><label>Validade<span>*</span><input name="expiry" required type="date" /></label><label>Onde está?<select name="location"><option>{personal ? "Geladeira" : "Câmara fria A"}</option><option>{personal ? "Freezer" : "Geladeira 02"}</option><option>{personal ? "Armário" : "Despensa A"}</option><option>{personal ? "Fruteira" : "Despensa B"}</option></select></label><label>Custo por unidade (R$)<input name="unit_cost" type="number" min="0" step="0.01" placeholder="0,00" /></label></div><div className="form-note"><AlertCircle size={16} /> A validade informada será usada para criar lembretes e priorizar receitas.</div><div className="modal-actions"><button type="button" className="btn btn-secondary" onClick={() => setModal(null)}>Cancelar</button><button className="btn btn-primary" disabled={addLotMutation.isPending} type="submit">{addLotMutation.isPending ? "Salvando..." : personal ? "Adicionar alimento" : "Salvar lote"} <ArrowRight size={16} /></button></div></form> :
+        <form onSubmit={registerMove}><div className="movement-types">{(["Consumo", "Perda", "Ajuste", "Doação"] as const).map((type, i) => <label key={type}><input type="radio" name="type" value={type} defaultChecked={i === 0} /><span>{type}</span></label>)}</div><div className="form-grid"><label>Quantidade<span>*</span><input name="quantity" required type="number" min="0.01" max={selectedLot?.quantity} step="0.01" placeholder="0,00" /></label><label>Unidade<input value={selectedLot?.unit || ""} disabled /></label><label className="wide">Motivo<span>*</span><select name="reason" required><option>{personal ? "Usei em uma receita" : "Uso na produção"}</option><option>Validade expirada</option><option>Avaria / condição inadequada</option><option>Correção de inventário</option><option>Destinado à doação</option></select></label><label className="wide">Observação<textarea name="note" maxLength={300} placeholder="Contexto opcional para auditoria" /></label></div><div className="modal-actions"><button type="button" className="btn btn-secondary" onClick={() => setModal(null)}>Cancelar</button><button className="btn btn-primary" disabled={moveMutation.isPending} type="submit">{moveMutation.isPending ? "Registrando..." : "Confirmar movimentação"}</button></div></form>}
       </div></div>}
-      {toast && <div className="toast"><span><Check size={16} /></span>{toast}<button onClick={() => setToast("")}><X size={15} /></button></div>}
+      {toast && <div className="toast" role="status"><span><Check size={16} /></span>{toast}<button aria-label="Fechar aviso" onClick={() => setToast("")}><X size={15} /></button></div>}
     </div>
   );
 }
